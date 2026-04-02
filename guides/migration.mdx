@@ -1,0 +1,274 @@
+---
+title: "Migration guide"
+description: "Step-by-step instructions for upgrading the Sentry Cocoa SDK across major versions."
+keywords: ["migration", "upgrade", "breaking changes", "v8", "v9"]
+---
+
+This guide covers breaking changes and required code updates when upgrading the Sentry Cocoa SDK between major versions. For detailed release notes, see the [CHANGELOG](https://github.com/getsentry/sentry-cocoa/blob/main/CHANGELOG.md).
+
+## Version 8 to version 9
+
+Version 9 is the current major release. It raises minimum OS deployment targets, removes several deprecated APIs, and standardizes a number of previously experimental options.
+
+<AccordionGroup>
+
+<Accordion title="Minimum OS version changes">
+
+Update your deployment targets in Xcode or your `Package.swift`:
+
+| Platform  | v8 minimum | v9 minimum |
+| --------- | ---------- | ---------- |
+| iOS       | 11.0       | 15.0       |
+| macOS     | 10.13      | 10.14      |
+| tvOS      | 11.0       | 15.0       |
+| watchOS   | 4.0        | 8.0        |
+| visionOS  | —          | 1.0        |
+
+</Accordion>
+
+<Accordion title="Xcode version requirement">
+
+The precompiled XCFramework is now built with Xcode 16. Apple requires Xcode 16 for App Store submissions.
+
+If you need a precompiled XCFramework built with Xcode 15, continue using SDK 8.x.x.
+
+</Accordion>
+
+<Accordion title="Removed deprecated APIs">
+
+The following APIs were deprecated in v8 and removed in v9. Replace them as shown:
+
+| Removed | Replacement |
+| ------- | ----------- |
+| `SentryOptions.enableTracing` | `SentryOptions.tracesSampleRate` or `SentryOptions.tracesSampler` |
+| `SentryOptions.enablePerformanceV2` | Removed — behavior is now always enabled |
+| `SentryOptions.integrations` | Removed — integrations are no longer configurable via this property |
+| `SentryOptions.defaultIntegrations()` | Removed — use the standard `start` API |
+| `SentryOptions.inAppExclude` | Removed — had no effect |
+| `SentryIntegrationProtocol` | Removed along with `integrations` |
+| `SentryDebugImageProvider` | Removed |
+| `SentrySpan.setExtraValue(_:forKey:)` | Use `SentrySpan.setData(value:key:)` |
+| `useSpan(_:)` | Removed |
+| `getStoreEndpoint()` | Removed |
+| `SentryDebugMeta.uuid` | Use `SentryDebugMeta.debugID` |
+| `SentryDebugMeta.name` | Use `SentryDebugMeta.codeFile` |
+| `SentryUser.segment` | Removed from `SentryUser`, `SentryBaggage`, and `SentryTraceContext` |
+| Legacy user feedback API | Use `SentryUserFeedbackConfiguration` and the new feedback widget |
+| `SentryLogLevel` | Removed — use `SentryLevel` |
+| `SentryDsn.getHash()` | Removed |
+| `SentryEnvelopeItemHeader` | Removed from public API |
+| `SentryFrame.instruction` | Removed |
+
+</Accordion>
+
+<Accordion title="Profiling: legacy profiler removed">
+
+Legacy profiling (`SentryOptions.enableProfiling`) has been removed. The recommended mode is now **UI Profiling** (continuous profiling v2), configured via `options.configureProfiling`.
+
+```swift
+// Before (v8 legacy profiling)
+options.enableProfiling = true
+
+// After (v9 — UI Profiling via configureProfiling block)
+options.tracesSampleRate = 1.0
+options.configureProfiling = { profiling in
+    profiling.lifecycle = .trace
+    profiling.sessionSampleRate = 1.0
+}
+```
+
+If you were using `enableProfiling` with transaction-based profiling, migrate to the `configureProfiling` API.
+
+</Accordion>
+
+<Accordion title="App hang tracking">
+
+App hang tracking V2 is now the default on iOS and tvOS. The option to switch between V1 and V2 has been removed. On macOS, V1 is still used.
+
+App hang tracking is automatically disabled for Widgets, Live Activities, Action Extensions, Intent Extensions, and Share Extensions to prevent false positives.
+
+No action is required if you were already on V2. If you disabled V2, remove the override:
+
+```swift
+// Remove this — option no longer exists in v9
+// options.enableAppHangTrackingV2 = false
+```
+
+</Accordion>
+
+<Accordion title="Prewarmed app start tracing enabled by default">
+
+`enablePreWarmedAppStartTracing` is now enabled by default. This means the SDK collects prewarmed app start data automatically. If you explicitly disabled this option in v8, you can remove the override. If disabling it is intentional, set it to `false`:
+
+```swift
+options.enablePreWarmedAppStartTracing = false
+```
+
+</Accordion>
+
+<Accordion title="Structured Logs options moved out of experimental">
+
+Log options previously under `options.experimental` are now top-level:
+
+```swift
+// Before (v8)
+options.experimental.enableLogs = true
+
+// After (v9)
+options.enableLogs = true
+```
+
+</Accordion>
+
+<Accordion title="SentryScope.span is now read-only">
+
+The `span` property on `SentryScope` is now read-only. You can no longer assign a span directly to the scope. Use the active span from `SentrySDK.span` or create transactions through `SentrySDK.startTransaction`.
+
+```swift
+// Before (v8) — no longer compiles
+scope.span = mySpan
+
+// After (v9) — manage the active span through the transaction API
+let transaction = SentrySDK.startTransaction(name: "my-operation", operation: "task")
+// transaction is automatically set as the active span
+```
+
+</Accordion>
+
+<Accordion title="SentryDsn header removed from public API">
+
+`SentryDsn` was converted from Objective-C to Swift and its header file removed from the public headers. If you import `SentryDsn.h` explicitly in Objective-C code, remove that import:
+
+```objc
+// Remove this import — SentryDsn.h is no longer a public header
+// #import <Sentry/SentryDsn.h>
+```
+
+The public Swift and ObjC APIs that accept a DSN string are unchanged.
+
+</Accordion>
+
+<Accordion title="SentryException value and type are now nullable">
+
+`SentryException.value` and `SentryException.type` are now `nullable` in Objective-C and `Optional` in Swift. Update any code that assumed these were always non-nil:
+
+```swift
+// Before (v8) — assumed non-nil
+let message = exception.value
+
+// After (v9) — handle nil
+let message = exception.value ?? "Unknown error"
+```
+
+</Accordion>
+
+<Accordion title="SentryLevel enum rewritten in Objective-C">
+
+`SentryLevel` was converted from a Swift enum to an Objective-C enum. If you switch over `SentryLevel` values in Swift, ensure your switch is exhaustive or add a default case, as the exact cases may differ slightly across language representations.
+
+</Accordion>
+
+<Accordion title="SentryMechanismMeta renamed to SentryMechanismContext">
+
+`SentryMechanismMeta` has been renamed to `SentryMechanismContext`. Update all references:
+
+```swift
+// Before (v8)
+let meta = SentryMechanismMeta()
+
+// After (v9)
+let meta = SentryMechanismContext()
+```
+
+</Accordion>
+
+<Accordion title="SentryFeedback initializer change">
+
+The `SentryFeedback` initializer now accepts multiple attachments instead of a single attachment. Update call sites:
+
+```swift
+// Before (v8)
+let feedback = SentryFeedback(
+    message: "Something is wrong",
+    name: "Jane",
+    email: "jane@example.com",
+    screenshot: screenshotData
+)
+
+// After (v9) — attachments is an array
+let feedback = SentryFeedback(
+    message: "Something is wrong",
+    name: "Jane",
+    email: "jane@example.com",
+    attachments: [screenshotAttachment]
+)
+```
+
+</Accordion>
+
+<Accordion title="Swift tools version updated to 6.0">
+
+`Package.swift` now declares `swift-tools-version: 6.0`. You must use Swift 6 toolchain (Xcode 16+) to build from source via SPM. Pre-built XCFramework distributions are unaffected.
+
+</Accordion>
+
+<Accordion title="HTTP Client errors now mark sessions as errored">
+
+HTTP Client error events now mark the current release health session as errored. This may increase your errored session count. If this is unexpected, review your `failedRequestStatusCodes` and `failedRequestTargets` options.
+
+</Accordion>
+
+<Accordion title="SentrySwiftUI module deprecated">
+
+As of 9.4.1, all SwiftUI APIs (`SentryTracedView`, `sentryTrace()`, `sentryReplayMask()`, `sentryReplayUnmask()`) are available directly in the main `Sentry` module. The `SentrySwiftUI` product still works via re-export but will be removed in v10.
+
+Replace `import SentrySwiftUI` with `import Sentry` in all your Swift files.
+
+</Accordion>
+
+</AccordionGroup>
+
+## Version 9.x incremental changes
+
+<AccordionGroup>
+
+<Accordion title="9.4.0 — Metrics count API breaking change">
+
+`Sentry.metrics.count(_:)` no longer accepts a `unit` parameter (the API was incorrectly defined). This is marked experimental. Remove the `unit` argument from any calls to `count`:
+
+```swift
+// Before
+Sentry.metrics.count("button_taps", value: 1, unit: .none)
+
+// After
+Sentry.metrics.count("button_taps", value: 1)
+```
+
+</Accordion>
+
+<Accordion title="9.1.0 — SentryDsn header removed (minor version)">
+
+This breaking change was introduced in 9.1.0 rather than 9.0.0. If you upgraded from 9.0.x to 9.1.x and saw build errors for `SentryDsn.h`, remove the explicit import. See the [9.0 section](#sentrydsn-header-removed-from-public-api) above for details.
+
+</Accordion>
+
+<Accordion title="Unreleased — App lifecycle breadcrumb state values changed">
+
+The `state` values on app lifecycle breadcrumbs have been aligned with Sentry conventions. Update any `beforeBreadcrumb` filters or dashboard queries that match on the old state strings:
+
+**iOS, tvOS, visionOS**
+
+| Event              | Old `state` | New `state` |
+| ------------------ | ----------- | ----------- |
+| `didBecomeActive`  | `foreground` | `active`   |
+
+**macOS**
+
+| Event              | Old `state`  | New `state` |
+| ------------------ | ------------ | ----------- |
+| `didBecomeActive`  | `foreground` | `active`    |
+| `willResignActive` | `background` | `inactive`  |
+
+</Accordion>
+
+</AccordionGroup>

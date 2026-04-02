@@ -1,0 +1,277 @@
+---
+title: "SentryOptions"
+description: "Configuration options for the Sentry Cocoa SDK. Pass an Options instance to SentrySDK.start to control every aspect of SDK behavior."
+---
+
+`Options` (exposed to Objective-C as `SentryOptions`) is the single configuration object for the SDK. You configure it inside the `start(configureOptions:)` block; changes after the block returns have no effect.
+
+## Initialization pattern
+
+<CodeGroup>
+
+```swift Swift
+SentrySDK.start { options in
+    options.dsn = "https://examplePublicKey@o0.ingest.sentry.io/0"
+    options.environment = "production"
+    options.releaseName = "com.example.app@2.1.0+42"
+    options.tracesSampleRate = 0.2
+    options.enableCrashHandler = true
+}
+```
+
+```objc Objective-C
+[SentrySDK startWithConfigureOptions:^(SentryOptions *options) {
+    options.dsn = @"https://examplePublicKey@o0.ingest.sentry.io/0";
+    options.environment = @"production";
+    options.releaseName = @"com.example.app@2.1.0+42";
+    options.tracesSampleRate = @0.2;
+    options.enableCrashHandler = YES;
+}];
+```
+
+</CodeGroup>
+
+---
+
+## Properties
+
+<AccordionGroup>
+
+<Accordion title="Core">
+
+<ParamField body="dsn" type="String?" required>
+  The Data Source Name that tells the SDK where to send events. Without a valid DSN, the SDK discards all events. On macOS the SDK also reads from the `SENTRY_DSN` environment variable.
+
+  ```swift
+  options.dsn = "https://examplePublicKey@o0.ingest.sentry.io/0"
+  ```
+</ParamField>
+
+<ParamField body="enabled" type="Bool" default="true">
+  When `false`, the SDK drops all events at the client level and nothing is sent to Sentry. Use this to disable the SDK at runtime without calling `close()`.
+</ParamField>
+
+<ParamField body="debug" type="Bool" default="false">
+  Enables verbose SDK logging to the console. Useful during development to verify the SDK is configured correctly. Do not enable in production builds.
+</ParamField>
+
+<ParamField body="diagnosticLevel" type="SentryLevel" default=".debug">
+  The minimum log level emitted when `debug` is `true`. Set to `.warning` or `.error` to reduce noise.
+</ParamField>
+
+<ParamField body="environment" type="String" default='"production"'>
+  Tags every event with this environment string. Override per-event by setting `Scope.environment`. Common values: `"production"`, `"staging"`, `"development"`.
+</ParamField>
+
+<ParamField body="releaseName" type="String?">
+  The release identifier attached to every event. Defaults to `CFBundleIdentifier@CFBundleShortVersionString+CFBundleVersion` read from `Info.plist`. Override when you need a custom format.
+
+  ```swift
+  options.releaseName = "com.example.app@2.1.0+42"
+  ```
+</ParamField>
+
+<ParamField body="dist" type="String?">
+  The distribution string used to disambiguate builds within the same release. Typically the Xcode build number or CI build identifier.
+
+  ```swift
+  options.dist = "42"
+  ```
+</ParamField>
+
+<ParamField body="shutdownTimeInterval" type="TimeInterval" default="2.0">
+  The maximum time in seconds to wait for queued events to flush when `SentrySDK.close()` is called.
+</ParamField>
+
+</Accordion>
+
+<Accordion title="Sampling">
+
+<ParamField body="sampleRate" type="NSNumber?" default="1.0">
+  The fraction of error events sent to Sentry. `1.0` sends all events; `0.0` drops all events; `0.01` sends 1%. Values outside `[0.0, 1.0]` are clamped to `1.0`.
+
+  ```swift
+  options.sampleRate = 0.5 // send 50% of errors
+  ```
+</ParamField>
+
+<ParamField body="tracesSampleRate" type="NSNumber?" default="0">
+  The fraction of transactions sampled for performance monitoring. `0` or `nil` disables tracing; `1.0` samples everything. Must be set alongside or instead of `tracesSampler` to enable tracing.
+
+  ```swift
+  options.tracesSampleRate = 0.2 // sample 20% of transactions
+  ```
+</ParamField>
+
+<ParamField body="tracesSampler" type="SentryTracesSamplerCallback?">
+  A callback that receives a `SamplingContext` and returns a sample rate for each transaction individually. Takes precedence over `tracesSampleRate` when both are set.
+
+  ```swift
+  options.tracesSampler = { context in
+      if context.transactionContext.name.contains("checkout") {
+          return 1.0 // always sample checkout
+      }
+      return 0.1
+  }
+  ```
+</ParamField>
+
+</Accordion>
+
+<Accordion title="Features">
+
+<ParamField body="enableCrashHandler" type="Bool" default="true">
+  Enables the crash reporter (`SentryCrash`). When disabled, the watchdog termination tracking integration is also disabled to avoid false positives. Crash reporting is automatically disabled when a debugger is attached.
+</ParamField>
+
+<ParamField body="enableAutoSessionTracking" type="Bool" default="true">
+  Automatically starts and ends sessions to track release health. Sessions determine crash-free user and session rates in the Sentry dashboard.
+</ParamField>
+
+<ParamField body="enableAutoPerformanceTracing" type="Bool" default="true">
+  Enables automatic performance instrumentation for UIViewController lifecycles, HTTP requests, app start, and frame rate measurements. Requires `tracesSampleRate > 0` or `tracesSampler` to have any effect.
+</ParamField>
+
+<ParamField body="enableSwizzling" type="Bool" default="true">
+  Controls whether the SDK uses method swizzling. Disabling this turns off: touch breadcrumbs, UIViewController navigation breadcrumbs, automatic UIViewController tracing, automatic HTTP tracing, automatic file I/O tracing, and distributed tracing headers.
+</ParamField>
+
+<ParamField body="enableAppHangTracking" type="Bool" default="true">
+  Captures events when the main thread is unresponsive for longer than `appHangTimeoutInterval`. Automatically disabled when a debugger is attached.
+</ParamField>
+
+<ParamField body="appHangTimeoutInterval" type="TimeInterval" default="2.0">
+  Minimum unresponsive duration (in seconds) before the SDK reports an app hang. Avoid values below 100 ms to prevent excessive event volume.
+</ParamField>
+
+<ParamField body="enableWatchdogTerminationTracking" type="Bool" default="true">
+  Detects when the OS killed the app due to memory or CPU pressure. Requires `enableCrashHandler` to be `true`.
+</ParamField>
+
+<ParamField body="enableTimeToFullDisplayTracing" type="Bool" default="false">
+  Waits for a call to `SentrySDK.reportFullyDisplayed()` before finishing the UIViewController transaction. If the call never arrives, the transaction finishes after 30 seconds with `DeadlineExceeded`.
+</ParamField>
+
+<ParamField body="attachStacktrace" type="Bool" default="true">
+  Attaches the current thread's stack trace to all captured messages. Stack traces are always attached to exceptions regardless of this setting.
+</ParamField>
+
+<ParamField body="attachAllThreads" type="Bool" default="false">
+  Attaches stack traces from all threads to every captured event. Requires `attachStacktrace = true`. Briefly suspends all threads to collect traces.
+</ParamField>
+
+<ParamField body="enableLogs" type="Bool" default="false">
+  Enables sending structured logs to Sentry via the `SentrySDK.logger` API.
+</ParamField>
+
+</Accordion>
+
+<Accordion title="Callbacks">
+
+<ParamField body="beforeSend" type="SentryBeforeSendEventCallback?">
+  Called immediately before each event is serialized and sent. Return the (optionally modified) event to send it, or `nil` to drop it.
+
+  ```swift
+  options.beforeSend = { event in
+      // Scrub sensitive data
+      event.user?.email = nil
+      return event
+  }
+  ```
+</ParamField>
+
+<ParamField body="beforeSendSpan" type="SentryBeforeSendSpanCallback?">
+  Called before each span is sent. Return the (optionally modified) span to send it, or `nil` to drop it.
+
+  ```swift
+  options.beforeSendSpan = { span in
+      guard !span.operation.hasPrefix("internal.") else { return nil }
+      return span
+  }
+  ```
+</ParamField>
+
+<ParamField body="beforeBreadcrumb" type="SentryBeforeBreadcrumbCallback?">
+  Called before each breadcrumb is stored on the scope. Return the (optionally modified) breadcrumb to keep it, or `nil` to drop it.
+
+  ```swift
+  options.beforeBreadcrumb = { crumb in
+      guard crumb.category != "http" else { return nil }
+      return crumb
+  }
+  ```
+</ParamField>
+
+<ParamField body="onLastRunStatusDetermined" type="((SentryLastRunStatus, Event?) -> Void)?">
+  Called once shortly after SDK initialization when the crash status of the previous run has been determined. Receives the status (`.didCrash` or `.didNotCrash`) and, when the app crashed, the reconstructed crash event. Not guaranteed to run on the main thread.
+
+  ```swift
+  options.onLastRunStatusDetermined = { status, crashEvent in
+      if status == .didCrash {
+          print("App crashed last run: \(crashEvent?.eventId ?? "")")
+      }
+  }
+  ```
+</ParamField>
+
+</Accordion>
+
+<Accordion title="Network">
+
+<ParamField body="tracePropagationTargets" type="[Any]" default="[.*]">
+  An array of `String` substrings or `NSRegularExpression` patterns. Outgoing HTTP requests whose URL matches any entry receive `sentry-trace` and `baggage` distributed tracing headers. The default matches all URLs.
+
+  ```swift
+  options.tracePropagationTargets = [
+      "api.example.com",
+      try! NSRegularExpression(pattern: "https://.*\\.mycompany\\.com")
+  ]
+  ```
+</ParamField>
+
+<ParamField body="enableCaptureFailedRequests" type="Bool" default="true">
+  Automatically captures HTTP client errors when a response status code matches `failedRequestStatusCodes`. Requires `enableSwizzling = true`.
+</ParamField>
+
+<ParamField body="failedRequestStatusCodes" type="[HttpStatusCodeRange]" default="[500–599]">
+  The HTTP status code ranges that trigger automatic error capture. Each element is an `HttpStatusCodeRange` with `min` and `max` integer properties.
+
+  ```swift
+  options.failedRequestStatusCodes = [
+      HttpStatusCodeRange(min: 400, max: 499),
+      HttpStatusCodeRange(min: 500, max: 599)
+  ]
+  ```
+</ParamField>
+
+<ParamField body="enableNetworkBreadcrumbs" type="Bool" default="true">
+  Automatically adds a breadcrumb for each outgoing network request. Requires `enableSwizzling = true`.
+</ParamField>
+
+<ParamField body="enableNetworkTracking" type="Bool" default="true">
+  Creates performance spans for outgoing HTTP requests. Requires `enableAutoPerformanceTracing = true` and `enableSwizzling = true`.
+</ParamField>
+
+</Accordion>
+
+<Accordion title="Storage">
+
+<ParamField body="maxBreadcrumbs" type="UInt" default="100">
+  The maximum number of breadcrumbs retained in memory per scope. When the limit is reached, the oldest breadcrumb is discarded.
+</ParamField>
+
+<ParamField body="maxCacheItems" type="UInt" default="30">
+  The maximum number of envelopes stored on disk when the device is offline. When the limit is reached, the oldest envelope is deleted.
+</ParamField>
+
+<ParamField body="maxAttachmentSize" type="UInt" default="209715200 (200 MiB)">
+  The maximum size in bytes for each event attachment. Attachments exceeding this size are dropped before sending. Check [Relay's attachment limits](https://docs.sentry.io/product/relay/options/) as a secondary constraint.
+</ParamField>
+
+<ParamField body="cacheDirectoryPath" type="String">
+  The filesystem path where the SDK stores envelopes, crash reports, and other persistent data. Defaults to `NSCachesDirectory`. Change this only when the default path is inaccessible (e.g., certain app extensions or security environments).
+</ParamField>
+
+</Accordion>
+
+</AccordionGroup>

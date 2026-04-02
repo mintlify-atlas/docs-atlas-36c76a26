@@ -1,0 +1,808 @@
+---
+title: "SDK options"
+description: "Complete reference for all SentryOptions properties available when initializing the Sentry Cocoa SDK."
+keywords: ["options", "configuration", "SentryOptions", "dsn", "sampleRate", "tracesSampleRate"]
+---
+
+Configure the SDK by passing a closure to `SentrySDK.start`. Every property below is a member of `SentryOptions` (Swift) / `SentryOptions` (Objective-C).
+
+<CodeGroup>
+
+```swift AppDelegate.swift
+import Sentry
+
+SentrySDK.start { options in
+    options.dsn = "https://examplePublicKey@o0.ingest.sentry.io/0"
+    options.debug = true
+    options.environment = "production"
+    options.tracesSampleRate = 0.2
+}
+```
+
+```objc AppDelegate.m
+@import Sentry;
+
+[SentrySDK startWithConfigureOptions:^(SentryOptions *options) {
+    options.dsn = @"https://examplePublicKey@o0.ingest.sentry.io/0";
+    options.debug = YES;
+    options.environment = @"production";
+    options.tracesSampleRate = @0.2;
+}];
+```
+
+</CodeGroup>
+
+---
+
+## Core
+
+<AccordionGroup>
+
+<Accordion title="dsn">
+
+| Property | Type | Default |
+|---|---|---|
+| `dsn` | `String?` | `nil` |
+
+The Data Source Name that tells the SDK where to send events. If `nil`, the SDK does not send any data. On macOS, the SDK also checks the `SENTRY_DSN` environment variable on startup.
+
+```swift
+options.dsn = "https://examplePublicKey@o0.ingest.sentry.io/0"
+```
+
+</Accordion>
+
+<Accordion title="debug">
+
+| Property | Type | Default |
+|---|---|---|
+| `debug` | `Bool` | `false` |
+
+Enables debug logging. When `true`, the SDK prints diagnostic information to the console. Useful during development; disable for production.
+
+```swift
+options.debug = true
+```
+
+</Accordion>
+
+<Accordion title="diagnosticLevel">
+
+| Property | Type | Default |
+|---|---|---|
+| `diagnosticLevel` | `SentryLevel` | `.debug` |
+
+The minimum log level to print when `debug` is enabled. Set to `.warning` or `.error` to reduce console noise.
+
+```swift
+options.diagnosticLevel = .warning
+```
+
+</Accordion>
+
+<Accordion title="enabled">
+
+| Property | Type | Default |
+|---|---|---|
+| `enabled` | `Bool` | `true` |
+
+When `false`, the SDK drops all events in the client and nothing is sent to Sentry. Useful for temporarily disabling the SDK without removing it.
+
+```swift
+options.enabled = false
+```
+
+</Accordion>
+
+<Accordion title="environment">
+
+| Property | Type | Default |
+|---|---|---|
+| `environment` | `String` | `"production"` |
+
+The environment tag applied to all events. Used to filter events in the Sentry dashboard. See [Environments](/configuration/environments) for details on setting per build configuration.
+
+```swift
+options.environment = "staging"
+```
+
+</Accordion>
+
+<Accordion title="releaseName">
+
+| Property | Type | Default |
+|---|---|---|
+| `releaseName` | `String?` | Auto-detected |
+
+The release identifier attached to all events. The SDK automatically constructs this from `CFBundleIdentifier`, `CFBundleShortVersionString`, and `CFBundleVersion` in the format `bundleId@version+build`. See [Releases & Versions](/configuration/releases) to learn how to override it.
+
+```swift
+options.releaseName = "com.example.app@2.0.0+100"
+```
+
+</Accordion>
+
+<Accordion title="dist">
+
+| Property | Type | Default |
+|---|---|---|
+| `dist` | `String?` | `nil` |
+
+A distribution identifier that disambiguates builds within a release. Typically the build number. See [Releases & Versions](/configuration/releases).
+
+```swift
+options.dist = "42"
+```
+
+</Accordion>
+
+</AccordionGroup>
+
+---
+
+## Error & crash
+
+<AccordionGroup>
+
+<Accordion title="enableCrashHandler">
+
+| Property | Type | Default |
+|---|---|---|
+| `enableCrashHandler` | `Bool` | `true` |
+
+When enabled, the SDK registers crash handlers and reports crashes to Sentry. Disabling this also disables `WatchdogTerminationTracking` because the integration would otherwise falsely attribute every crash as a watchdog termination.
+
+<Note>Crash reporting is automatically disabled while a debugger is attached.</Note>
+
+```swift
+options.enableCrashHandler = false
+```
+
+</Accordion>
+
+<Accordion title="enableUncaughtNSExceptionReporting">
+
+| Property | Type | Default | Platform |
+|---|---|---|---|
+| `enableUncaughtNSExceptionReporting` | `Bool` | `false` | macOS only |
+
+Captures uncaught `NSException` instances on macOS. Requires `enableSwizzling`. When enabled, the SDK registers `NSApplicationCrashOnExceptions` so the app terminates on an uncaught exception—recommended because macOS Cocoa frameworks are not generally exception-safe.
+
+<Warning>Do not combine with `SentryCrashExceptionApplication`. Use one or the other to avoid duplicate reports.</Warning>
+
+```swift
+options.enableUncaughtNSExceptionReporting = true
+```
+
+</Accordion>
+
+<Accordion title="enableSigtermReporting">
+
+| Property | Type | Default | Platform |
+|---|---|---|---|
+| `enableSigtermReporting` | `Bool` | `false` | Not watchOS |
+
+Reports `SIGTERM` signals to Sentry. The OS sends `SIGTERM` before a `SIGKILL` as part of graceful shutdown (e.g., CPU overuse, disk overuse, watchdog, or app update). Capturing this signal helps you understand why the OS is terminating your app.
+
+```swift
+options.enableSigtermReporting = true
+```
+
+</Accordion>
+
+<Accordion title="sampleRate">
+
+| Property | Type | Default |
+|---|---|---|
+| `sampleRate` | `NSNumber?` | `1` (100%) |
+
+The fraction of error events to send. `1.0` sends all events, `0.0` drops all events, `0.25` sends 25%. Values outside `[0.0, 1.0]` are clamped to `1.0`. Setting `nil` also sends all events.
+
+```swift
+options.sampleRate = 0.5 // send 50% of errors
+```
+
+</Accordion>
+
+<Accordion title="enableAppHangTracking">
+
+| Property | Type | Default |
+|---|---|---|
+| `enableAppHangTracking` | `Bool` | `true` |
+
+Captures events when the app becomes unresponsive for longer than `appHangTimeoutInterval`. On iOS, tvOS, and visionOS the SDK differentiates between fully-blocking and non-fully-blocking hangs. Use `enableReportNonFullyBlockingAppHangs` to suppress the latter.
+
+<Note>App hang tracking is automatically disabled when a debugger is attached.</Note>
+
+```swift
+options.enableAppHangTracking = true
+options.appHangTimeoutInterval = 3.0
+```
+
+</Accordion>
+
+<Accordion title="appHangTimeoutInterval">
+
+| Property | Type | Default |
+|---|---|---|
+| `appHangTimeoutInterval` | `TimeInterval` | `2.0` seconds |
+
+The minimum unresponsive duration before the SDK classifies the condition as an app hang. Avoid values below `0.1` seconds—they generate excessive events.
+
+```swift
+options.appHangTimeoutInterval = 3.0
+```
+
+</Accordion>
+
+<Accordion title="enableWatchdogTerminationTracking">
+
+| Property | Type | Default |
+|---|---|---|
+| `enableWatchdogTerminationTracking` | `Bool` | `true` |
+
+Detects when the OS killed the app for exceeding memory or CPU limits. Requires `enableCrashHandler`.
+
+```swift
+options.enableWatchdogTerminationTracking = true
+```
+
+</Accordion>
+
+</AccordionGroup>
+
+---
+
+## Performance
+
+<AccordionGroup>
+
+<Accordion title="enableAutoPerformanceTracing">
+
+| Property | Type | Default |
+|---|---|---|
+| `enableAutoPerformanceTracing` | `Bool` | `true` |
+
+Master switch for automatic performance instrumentation. When enabled, the SDK tracks `UIViewController` load times, HTTP requests, app start time, and slow/frozen frames. Individual sub-features can be toggled independently.
+
+```swift
+options.enableAutoPerformanceTracing = true
+```
+
+</Accordion>
+
+<Accordion title="tracesSampleRate">
+
+| Property | Type | Default |
+|---|---|---|
+| `tracesSampleRate` | `NSNumber?` | `nil` (0%) |
+
+The fraction of transactions and spans to record. `nil` or `0.0` disables tracing, `1.0` records all traces. Values outside `[0.0, 1.0]` are clamped to `0`. At least one of `tracesSampleRate` or `tracesSampler` must be set to enable tracing.
+
+```swift
+options.tracesSampleRate = 0.2 // record 20% of traces
+```
+
+</Accordion>
+
+<Accordion title="tracesSampler">
+
+| Property | Type | Default |
+|---|---|---|
+| `tracesSampler` | `SentryTracesSamplerCallback?` | `nil` |
+
+A callback for dynamic sampling decisions. Receives a `SentrySamplingContext` and must return a value in `[0.0, 1.0]`. Takes precedence over `tracesSampleRate` when set. See [Filtering Events](/configuration/filtering) for usage examples.
+
+```swift
+options.tracesSampler = { context in
+    if context.transactionContext.name.hasPrefix("/health") {
+        return 0
+    }
+    return 0.2
+}
+```
+
+</Accordion>
+
+<Accordion title="enableNetworkTracking">
+
+| Property | Type | Default |
+|---|---|---|
+| `enableNetworkTracking` | `Bool` | `true` |
+
+Creates child spans for outgoing HTTP requests when auto performance tracing and swizzling are enabled. To control network breadcrumbs separately, use `enableNetworkBreadcrumbs`.
+
+```swift
+options.enableNetworkTracking = true
+```
+
+</Accordion>
+
+<Accordion title="enableFileIOTracing">
+
+| Property | Type | Default |
+|---|---|---|
+| `enableFileIOTracing` | `Bool` | `true` |
+
+Creates child spans for `NSData` file read/write operations when auto performance tracing and swizzling are enabled.
+
+```swift
+options.enableFileIOTracing = true
+```
+
+</Accordion>
+
+<Accordion title="enableCoreDataTracing">
+
+| Property | Type | Default |
+|---|---|---|
+| `enableCoreDataTracing` | `Bool` | `true` |
+
+Creates child spans for Core Data fetch and save operations. Requires auto performance tracing.
+
+```swift
+options.enableCoreDataTracing = true
+```
+
+</Accordion>
+
+<Accordion title="enableUIViewControllerTracing">
+
+| Property | Type | Default | Platform |
+|---|---|---|---|
+| `enableUIViewControllerTracing` | `Bool` | `true` | iOS, tvOS, visionOS |
+
+Creates transactions for `UIViewController` subclasses, measuring load and render time. Requires auto performance tracing and swizzling.
+
+```swift
+options.enableUIViewControllerTracing = true
+```
+
+</Accordion>
+
+<Accordion title="enableUserInteractionTracing">
+
+| Property | Type | Default | Platform |
+|---|---|---|---|
+| `enableUserInteractionTracing` | `Bool` | `true` | iOS, tvOS, visionOS |
+
+Creates transactions for user interaction events such as button taps and switch toggles (any `UIControl` action). Requires auto performance tracing and swizzling.
+
+```swift
+options.enableUserInteractionTracing = true
+```
+
+</Accordion>
+
+</AccordionGroup>
+
+---
+
+## Session
+
+<AccordionGroup>
+
+<Accordion title="enableAutoSessionTracking">
+
+| Property | Type | Default |
+|---|---|---|
+| `enableAutoSessionTracking` | `Bool` | `true` |
+
+Automatically tracks user sessions to compute crash-free session rates in the Sentry dashboard.
+
+```swift
+options.enableAutoSessionTracking = true
+```
+
+</Accordion>
+
+<Accordion title="sessionTrackingIntervalMillis">
+
+| Property | Type | Default |
+|---|---|---|
+| `sessionTrackingIntervalMillis` | `UInt` | `30_000` (30 s) |
+
+The number of milliseconds the app must remain in the background before the SDK ends the current session. When the app returns to the foreground before this interval elapses, the same session continues.
+
+```swift
+options.sessionTrackingIntervalMillis = 60_000 // 1 minute
+```
+
+</Accordion>
+
+</AccordionGroup>
+
+---
+
+## Data
+
+<AccordionGroup>
+
+<Accordion title="maxBreadcrumbs">
+
+| Property | Type | Default |
+|---|---|---|
+| `maxBreadcrumbs` | `UInt` | `100` |
+
+The maximum number of breadcrumbs to keep in memory. Older breadcrumbs are discarded when the limit is reached.
+
+```swift
+options.maxBreadcrumbs = 50
+```
+
+</Accordion>
+
+<Accordion title="maxCacheItems">
+
+| Property | Type | Default |
+|---|---|---|
+| `maxCacheItems` | `UInt` | `30` |
+
+The maximum number of envelopes to store on disk while the device is offline. Older envelopes are removed when the limit is reached.
+
+```swift
+options.maxCacheItems = 60
+```
+
+</Accordion>
+
+<Accordion title="maxAttachmentSize">
+
+| Property | Type | Default |
+|---|---|---|
+| `maxAttachmentSize` | `UInt` | `209715200` (200 MiB) |
+
+The maximum allowed size for a single attachment in bytes. Attachments that exceed this limit are dropped before sending.
+
+<Note>Also check the maximum attachment size configured in your Relay instance so that large attachments are not silently discarded by the server.</Note>
+
+```swift
+options.maxAttachmentSize = 10 * 1_024 * 1_024 // 10 MiB
+```
+
+</Accordion>
+
+<Accordion title="attachStacktrace">
+
+| Property | Type | Default |
+|---|---|---|
+| `attachStacktrace` | `Bool` | `true` |
+
+When enabled, the SDK attaches a stack trace to all captured messages (not just exceptions). Only the current thread's stack trace is included.
+
+```swift
+options.attachStacktrace = true
+```
+
+</Accordion>
+
+<Accordion title="attachAllThreads">
+
+| Property | Type | Default |
+|---|---|---|
+| `attachAllThreads` | `Bool` | `false` |
+
+When enabled, all threads are captured with full stack traces for every event. This briefly suspends all threads. `attachStacktrace` must also be `true`.
+
+<Warning>Enabling this can affect app performance. Use with caution in production.</Warning>
+
+```swift
+options.attachAllThreads = true
+```
+
+</Accordion>
+
+<Accordion title="sendDefaultPii">
+
+| Property | Type | Default |
+|---|---|---|
+| `sendDefaultPii` | `Bool` | `false` |
+
+When enabled, the SDK includes personally identifiable information (PII) with events. When `true` and no IP address is set on the event's user, the SDK instructs the server to infer the IP from the connection.
+
+```swift
+options.sendDefaultPii = true
+```
+
+</Accordion>
+
+</AccordionGroup>
+
+---
+
+## Callbacks
+
+<AccordionGroup>
+
+<Accordion title="beforeSend">
+
+| Property | Type | Default |
+|---|---|---|
+| `beforeSend` | `SentryBeforeSendEventCallback?` | `nil` |
+
+Called before each error event is serialized and sent. Return the modified event to send it, or `nil` to drop it. See [Filtering Events](/configuration/filtering) for examples.
+
+```swift
+options.beforeSend = { event in
+    // Redact sensitive data
+    event.user?.email = nil
+    return event
+}
+```
+
+</Accordion>
+
+<Accordion title="beforeSendSpan">
+
+| Property | Type | Default |
+|---|---|---|
+| `beforeSendSpan` | `SentryBeforeSendSpanCallback?` | `nil` |
+
+Called before each span is sent. Return the modified span to keep it, or `nil` to drop it.
+
+```swift
+options.beforeSendSpan = { span in
+    if span.operation == "db.query" {
+        return nil // drop all database spans
+    }
+    return span
+}
+```
+
+</Accordion>
+
+<Accordion title="beforeBreadcrumb">
+
+| Property | Type | Default |
+|---|---|---|
+| `beforeBreadcrumb` | `SentryBeforeBreadcrumbCallback?` | `nil` |
+
+Called before each breadcrumb is added to the buffer. Return the modified breadcrumb to keep it, or `nil` to drop it. See [Filtering Events](/configuration/filtering) for examples.
+
+```swift
+options.beforeBreadcrumb = { breadcrumb in
+    if breadcrumb.category == "http" {
+        return nil // drop all network breadcrumbs
+    }
+    return breadcrumb
+}
+```
+
+</Accordion>
+
+<Accordion title="beforeCaptureScreenshot">
+
+| Property | Type | Default |
+|---|---|---|
+| `beforeCaptureScreenshot` | `SentryBeforeCaptureScreenshotCallback?` | `nil` |
+
+Called before the SDK captures a screenshot attachment. Return `true` to capture the screenshot, `false` to skip it. This callback does not apply to crashes.
+
+```swift
+options.beforeCaptureScreenshot = { event in
+    return event.level == .fatal
+}
+```
+
+</Accordion>
+
+<Accordion title="onLastRunStatusDetermined">
+
+| Property | Type | Default |
+|---|---|---|
+| `onLastRunStatusDetermined` | `((SentryLastRunStatus, Event?) -> Void)?` | `nil` |
+
+Called shortly after SDK initialization once the crash status of the previous run has been determined. Receives the status (`.didCrash` or `.didNotCrash`) and, when relevant, the crash event. Called at most once per `SentrySDK.start` lifecycle.
+
+<Note>This callback may not be called on the main thread.</Note>
+
+```swift
+options.onLastRunStatusDetermined = { status, crashEvent in
+    if status == .didCrash {
+        // Show a crash recovery UI
+    }
+}
+```
+
+</Accordion>
+
+</AccordionGroup>
+
+---
+
+## Network
+
+<AccordionGroup>
+
+<Accordion title="tracePropagationTargets">
+
+| Property | Type | Default |
+|---|---|---|
+| `tracePropagationTargets` | `[Any]` | All requests |
+
+An array of `String` substrings or `NSRegularExpression` patterns. Outgoing HTTP requests whose URL matches at least one entry receive `sentry-trace` and `baggage` headers for distributed tracing. The default matches all URLs.
+
+```swift
+options.tracePropagationTargets = [
+    "api.example.com",
+    try! NSRegularExpression(pattern: "^https://.*\\.example\\.com")
+]
+```
+
+</Accordion>
+
+<Accordion title="enableCaptureFailedRequests">
+
+| Property | Type | Default |
+|---|---|---|
+| `enableCaptureFailedRequests` | `Bool` | `true` |
+
+Automatically captures HTTP client errors as Sentry events. Requires `enableSwizzling`. Use `failedRequestStatusCodes` and `failedRequestTargets` to refine which requests are captured.
+
+```swift
+options.enableCaptureFailedRequests = true
+```
+
+</Accordion>
+
+<Accordion title="failedRequestStatusCodes">
+
+| Property | Type | Default |
+|---|---|---|
+| `failedRequestStatusCodes` | `[HttpStatusCodeRange]` | `[500–599]` |
+
+The HTTP status code ranges that trigger automatic error capture. The SDK creates an event for any response whose status code falls within one of the specified ranges.
+
+```swift
+options.failedRequestStatusCodes = [
+    HttpStatusCodeRange(min: 400, max: 499),
+    HttpStatusCodeRange(min: 500, max: 599)
+]
+```
+
+</Accordion>
+
+<Accordion title="failedRequestTargets">
+
+| Property | Type | Default |
+|---|---|---|
+| `failedRequestTargets` | `[Any]` | All requests |
+
+An array of `String` substrings or `NSRegularExpression` patterns. Only requests whose URL matches are eligible for automatic error capture. The default matches all URLs.
+
+```swift
+options.failedRequestTargets = ["api.example.com"]
+```
+
+</Accordion>
+
+<Accordion title="enableNetworkBreadcrumbs">
+
+| Property | Type | Default |
+|---|---|---|
+| `enableNetworkBreadcrumbs` | `Bool` | `true` |
+
+Adds a breadcrumb for each outgoing network request. Requires `enableSwizzling`. To control performance spans for network requests, use `enableNetworkTracking` instead.
+
+```swift
+options.enableNetworkBreadcrumbs = false
+```
+
+</Accordion>
+
+</AccordionGroup>
+
+---
+
+## Advanced
+
+<AccordionGroup>
+
+<Accordion title="shutdownTimeInterval">
+
+| Property | Type | Default |
+|---|---|---|
+| `shutdownTimeInterval` | `TimeInterval` | `2.0` seconds |
+
+The maximum duration `SentrySDK.close()` waits for in-flight events to flush before returning.
+
+```swift
+options.shutdownTimeInterval = 5.0
+```
+
+</Accordion>
+
+<Accordion title="enableSwizzling">
+
+| Property | Type | Default |
+|---|---|---|
+| `enableSwizzling` | `Bool` | `true` |
+
+Controls method swizzling used by several automatic instrumentation features. Disabling it turns off: touch/navigation breadcrumbs, `UIViewController` tracing, HTTP request tracing, `NSData` file IO tracing, and automatic `sentry-trace` header injection.
+
+```swift
+options.enableSwizzling = false
+```
+
+</Accordion>
+
+<Accordion title="cacheDirectoryPath">
+
+| Property | Type | Default |
+|---|---|---|
+| `cacheDirectoryPath` | `String` | `NSCachesDirectory` |
+
+The file-system path where the SDK stores envelopes, crash data, and other SDK state. Change this only when the default caches directory is inaccessible (for example, in certain app extension or security-hardened environments).
+
+```swift
+options.cacheDirectoryPath = "/path/to/custom/cache"
+```
+
+</Accordion>
+
+<Accordion title="enableSpotlight">
+
+| Property | Type | Default |
+|---|---|---|
+| `enableSpotlight` | `Bool` | `false` |
+
+Forwards events to [Spotlight](https://spotlightjs.com/) for local development inspection. Do not enable this in production builds.
+
+<Warning>Only enable Spotlight during local development.</Warning>
+
+```swift
+#if DEBUG
+options.enableSpotlight = true
+#endif
+```
+
+</Accordion>
+
+<Accordion title="swiftAsyncStacktraces">
+
+| Property | Type | Default |
+|---|---|---|
+| `swiftAsyncStacktraces` | `Bool` | `false` |
+
+Stitches Swift async function call sites into a single consecutive stack trace. Requires Xcode 13+ and iOS 15+ / macOS 12+.
+
+```swift
+options.swiftAsyncStacktraces = true
+```
+
+</Accordion>
+
+<Accordion title="initialScope">
+
+| Property | Type | Default |
+|---|---|---|
+| `initialScope` | `(Scope) -> Scope` | Identity |
+
+A closure called once during SDK initialization to configure the initial scope. Use this to set tags, user information, or extra context that should apply to all events from the first moment.
+
+```swift
+options.initialScope = { scope in
+    scope.setTag(value: "enterprise", key: "plan")
+    scope.setUser(SentryUser(userId: "user-123"))
+    return scope
+}
+```
+
+</Accordion>
+
+<Accordion title="experimental">
+
+| Property | Type |
+|---|---|
+| `experimental` | `SentryExperimentalOptions` |
+
+A nested options object for experimental features that may change or be removed in future releases. Current experimental options include `enableUnhandledCPPExceptionsV2`, `enableMetrics`, and `enableWatchdogTerminationsV2`.
+
+```swift
+options.experimental.enableMetrics = true
+options.experimental.enableUnhandledCPPExceptionsV2 = true
+```
+
+</Accordion>
+
+</AccordionGroup>

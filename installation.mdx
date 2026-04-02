@@ -1,0 +1,105 @@
+---
+title: "Installation"
+description: "Add the Sentry Cocoa SDK to your Apple platform project using Swift Package Manager, CocoaPods, or a pre-built XCFramework."
+keywords: ["sentry", "cocoa", "install", "swift package manager", "cocoapods", "xcframework"]
+---
+
+## Requirements
+
+- Xcode 15 or later
+- Swift 5.5 or later
+- Minimum deployment targets: iOS 15, macOS 10.14, tvOS 15, watchOS 8, visionOS 1
+
+## Installation methods
+
+<Warning>
+  CocoaPods support is deprecated and will no longer receive updates after June 2026. Migrate to Swift Package Manager or XCFramework. See the [CocoaPods support plans announcement](https://blog.cocoapods.org/CocoaPods-Support-Plans/) for details.
+</Warning>
+
+<CodeGroup>
+
+```text Swift Package Manager (recommended)
+1. In Xcode, go to File → Add Package Dependencies.
+2. Enter the repository URL:
+   https://github.com/getsentry/sentry-cocoa.git
+3. Set the dependency rule to "Up to Next Major Version"
+   starting from 9.0.0.
+4. Select the products you need (see below) and click Add Package.
+```
+
+```ruby CocoaPods (deprecated)
+# Podfile
+pod 'Sentry', :git => 'https://github.com/getsentry/sentry-cocoa.git', :tag => '9.8.0'
+```
+
+```text XCFramework
+Download the pre-built XCFramework from the GitHub Releases page:
+https://github.com/getsentry/sentry-cocoa/releases
+
+1. Download Sentry.xcframework.zip (static) or
+   Sentry-Dynamic.xcframework.zip (dynamic) for your needs.
+2. Unzip and drag the .xcframework bundle into your Xcode project.
+3. In your target's General settings, set the framework to
+   "Embed & Sign" (dynamic) or "Do Not Embed" (static).
+```
+
+</CodeGroup>
+
+## SPM products
+
+When adding the package via SPM, Xcode presents these products:
+
+| Product | Type | Description |
+|---------|------|-------------|
+| `Sentry` | Static | Recommended for most apps. Bundles the full SDK as a static XCFramework. |
+| `Sentry-Dynamic` | Dynamic | Use when you need a dynamic framework, for example in App Extensions that share the SDK with the host app. |
+| `SentrySwiftUI` | Static | Adds SwiftUI tracing (`SentryTracedView`, `sentryTrace()`, `sentryReplayMask()`, `sentryReplayUnmask()`). Include alongside `Sentry`. |
+| `Sentry-WithoutUIKitOrAppKit` | Static | Excludes UIKit and AppKit linkage. Use for command-line tools, server-side Swift, or other headless environments. |
+
+<Note>
+  As of SDK version 9.4.0, all SwiftUI APIs (`SentryTracedView`, `sentryTrace()`, `sentryReplayMask()`, `sentryReplayUnmask()`) have been merged into the main `Sentry` module. You can replace `import SentrySwiftUI` with `import Sentry`. The `SentrySwiftUI` product continues to work via a re-export but will be removed in the next major version.
+</Note>
+
+## Opting out of UIKit and AppKit
+
+If you are building a command-line tool, a headless server binary, or any target where linking UIKit or AppKit is undesirable, use the `Sentry-WithoutUIKitOrAppKit` product.
+
+On Swift 6.1 and later (Xcode 26.4 and later), you can alternatively enable the `NoUIFramework` package trait:
+
+1. In Xcode, open **File → Packages → Edit Package Dependencies**.
+2. Select the Sentry package.
+3. Under **Traits**, enable `NoUIFramework`.
+
+<Tip>
+  The `NoUIFramework` trait is available only when building from source via the `SentrySPM` product on Swift 6.1+. Pre-built XCFramework consumers should use `Sentry-WithoutUIKitOrAppKit` instead.
+</Tip>
+
+## Migrating from CocoaPods to SPM
+
+If your project currently uses CocoaPods, follow these steps to migrate before June 2026:
+
+<Steps>
+  <Step title="Remove the CocoaPods integration">
+    Run `pod deintegrate` in your project directory to remove CocoaPods-generated files, then delete the `Podfile` and `Podfile.lock` entries for Sentry.
+
+    ```bash
+    pod deintegrate
+    ```
+  </Step>
+  <Step title="Add the SPM package">
+    In Xcode, go to **File → Add Package Dependencies** and enter:
+
+    ```text
+    https://github.com/getsentry/sentry-cocoa.git
+    ```
+
+    Select the `Sentry` product and choose **Up to Next Major Version** starting from `9.0.0`.
+  </Step>
+  <Step title="Update your imports">
+    CocoaPods uses `@import Sentry;` (ObjC) or `import Sentry` (Swift). These remain the same with SPM — no import changes are required.
+  </Step>
+</Steps>
+
+## Next step
+
+Once the SDK is installed, [initialize it in your app](/quickstart).

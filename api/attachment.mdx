@@ -1,0 +1,233 @@
+---
+title: "SentryAttachment"
+description: "Attach files to Sentry events for additional context — log files, screenshots, state dumps, or any binary data."
+---
+
+`SentryAttachment` (Swift: `Attachment`) lets you upload arbitrary files alongside Sentry events. Attachments are visible in the Sentry issue detail view and can be downloaded directly from the UI.
+
+## Creating an attachment
+
+There are three primary ways to create an attachment:
+
+<AccordionGroup>
+  <Accordion title="From Data with a filename">
+    Attach in-memory data. The SDK uses `"application/octet-stream"` as the default content type.
+
+    <CodeGroup>
+
+    ```swift Swift
+    let logData = Data("Error log content".utf8)
+    let attachment = Attachment(data: logData, filename: "error.log")
+    ```
+
+    ```objc Objective-C
+    NSData *logData = [@"Error log content" dataUsingEncoding:NSUTF8StringEncoding];
+    SentryAttachment *attachment = [[SentryAttachment alloc] initWithData:logData
+                                                                 filename:@"error.log"];
+    ```
+
+    </CodeGroup>
+  </Accordion>
+
+  <Accordion title="From Data with a filename and content type">
+    Specify a MIME type so Sentry renders the attachment correctly.
+
+    <CodeGroup>
+
+    ```swift Swift
+    let jsonData = try JSONSerialization.data(withJSONObject: stateDict)
+    let attachment = Attachment(
+        data: jsonData,
+        filename: "app-state.json",
+        contentType: "application/json"
+    )
+    ```
+
+    ```objc Objective-C
+    NSData *jsonData = [NSJSONSerialization dataWithJSONObject:stateDict
+                                                       options:0
+                                                         error:nil];
+    SentryAttachment *attachment = [[SentryAttachment alloc] initWithData:jsonData
+                                                                 filename:@"app-state.json"
+                                                              contentType:@"application/json"];
+    ```
+
+    </CodeGroup>
+  </Accordion>
+
+  <Accordion title="From a file path">
+    Reference a file on disk. The SDK reads the file **lazily** when the event is captured, not when the `Attachment` is initialised. The filename defaults to the last path component.
+
+    <CodeGroup>
+
+    ```swift Swift
+    let logPath = FileManager.default
+        .urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("app.log")
+        .path
+
+    let attachment = Attachment(path: logPath)
+    // filename defaults to "app.log"
+    ```
+
+    ```objc Objective-C
+    NSString *logPath = [NSSearchPathForDirectoriesInDomains(
+                            NSCachesDirectory, NSUserDomainMask, YES).firstObject
+                         stringByAppendingPathComponent:@"app.log"];
+
+    SentryAttachment *attachment = [[SentryAttachment alloc] initWithPath:logPath];
+    ```
+
+    </CodeGroup>
+
+    Supply an explicit filename to override the path component:
+
+    <CodeGroup>
+
+    ```swift Swift
+    let attachment = Attachment(path: logPath, filename: "session-log.txt")
+    ```
+
+    ```objc Objective-C
+    SentryAttachment *attachment = [[SentryAttachment alloc] initWithPath:logPath
+                                                                 filename:@"session-log.txt"];
+    ```
+
+    </CodeGroup>
+  </Accordion>
+</AccordionGroup>
+
+## Initializers
+
+<ResponseField name="init(data:filename:)" type="Attachment">
+  Creates an attachment from in-memory `Data`. Sets `contentType` to `"application/octet-stream"`.
+</ResponseField>
+
+<ResponseField name="init(data:filename:contentType:)" type="Attachment">
+  Creates an attachment from in-memory `Data` with an explicit content type.
+</ResponseField>
+
+<ResponseField name="init(path:)" type="Attachment">
+  Creates an attachment from a file path. The filename is inferred from the last path component. Content type defaults to `"application/octet-stream"`. The file is read lazily at capture time.
+</ResponseField>
+
+<ResponseField name="init(path:filename:)" type="Attachment">
+  Creates an attachment from a file path with an explicit display filename.
+</ResponseField>
+
+<ResponseField name="init(path:filename:contentType:)" type="Attachment">
+  Creates an attachment from a file path with explicit filename and content type.
+</ResponseField>
+
+<ResponseField name="init(data:filename:contentType:attachmentType:)" type="Attachment">
+  Full-control initializer. Accepts a `SentryAttachmentType` for use by downstream SDKs.
+</ResponseField>
+
+<ResponseField name="init(path:filename:contentType:attachmentType:)" type="Attachment">
+  Full-control initializer using a file path.
+</ResponseField>
+
+## Properties
+
+All properties are read-only after initialisation.
+
+<ResponseField name="data" type="Data">
+  The raw attachment data. `nil` when the attachment was created from a file path.
+</ResponseField>
+
+<ResponseField name="path" type="String">
+  Path to the attachment file on disk. `nil` when the attachment was created from `Data`.
+</ResponseField>
+
+<ResponseField name="filename" type="String" required>
+  The display name shown in the Sentry UI (e.g. `"crash-state.json"`).
+</ResponseField>
+
+<ResponseField name="contentType" type="String">
+  MIME type of the attachment (e.g. `"application/json"`, `"image/png"`). Defaults to `"application/octet-stream"`.
+</ResponseField>
+
+<ResponseField name="attachmentType" type="SentryAttachmentType">
+  Internal classification. `kSentryAttachmentTypeEventAttachment` for regular file attachments (the default). `kSentryAttachmentTypeViewHierarchy` is set automatically by the SDK when capturing view hierarchy data. You do not need to set this in typical usage.
+</ResponseField>
+
+## Adding attachments to the scope
+
+Attachments added to the scope are sent with **every** subsequent event until the scope is cleared.
+
+<CodeGroup>
+
+```swift Swift
+SentrySDK.configureScope { scope in
+    let attachment = Attachment(data: diagnosticData, filename: "diagnostics.bin")
+    scope.addAttachment(attachment)
+}
+```
+
+```objc Objective-C
+[SentrySDK configureScopeWithCallback:^(SentryScope * _Nonnull scope) {
+    SentryAttachment *attachment = [[SentryAttachment alloc] initWithData:diagnosticData
+                                                                 filename:@"diagnostics.bin"];
+    [scope addAttachment:attachment];
+}];
+```
+
+</CodeGroup>
+
+## Adding attachments to a single event
+
+To attach a file to one specific event only, use `beforeSend` and add it directly to the event's attachment list:
+
+<CodeGroup>
+
+```swift Swift
+options.beforeSend = { event in
+    let snapshot = captureAppSnapshot()
+    let attachment = Attachment(data: snapshot, filename: "snapshot.json", contentType: "application/json")
+    event.attachments.append(attachment)
+    return event
+}
+```
+
+```objc Objective-C
+options.beforeSend = ^SentryEvent * _Nullable(SentryEvent * _Nonnull event) {
+    NSData *snapshot = captureAppSnapshot();
+    SentryAttachment *attachment = [[SentryAttachment alloc] initWithData:snapshot
+                                                                 filename:@"snapshot.json"
+                                                              contentType:@"application/json"];
+    [event.attachments addObject:attachment];
+    return event;
+};
+```
+
+</CodeGroup>
+
+## Size limits
+
+<Warning>
+  The SDK enforces a default `maxAttachmentSize` of **20 MiB** per attachment. Attachments exceeding this limit are dropped before the envelope is sent.
+
+  Sentry Relay also enforces its own maximum attachment size. Check your Sentry plan and relay configuration for the server-side limit, which may be lower than the SDK default.
+</Warning>
+
+You can lower the SDK-side limit in your options:
+
+<CodeGroup>
+
+```swift Swift
+SentrySDK.start { options in
+    options.maxAttachmentSize = 5 * 1_024 * 1_024  // 5 MiB
+}
+```
+
+```objc Objective-C
+[SentrySDK startWithConfigureOptions:^(SentryOptions *options) {
+    options.maxAttachmentSize = 5 * 1024 * 1024;  // 5 MiB
+}];
+```
+
+</CodeGroup>
+
+<Tip>
+  Prefer file-path-based attachments (`init(path:)`) for large files. The SDK reads the file lazily at capture time, avoiding unnecessary memory pressure if the event is never sent.
+</Tip>

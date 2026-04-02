@@ -1,0 +1,212 @@
+---
+title: "SentryEvent"
+description: "Represents a single event sent to Sentry. Use SentryEvent to build and capture custom errors, messages, and diagnostic payloads."
+---
+
+`SentryEvent` (Swift: `Event`) is the core data structure for everything sent to Sentry. When you call `SentrySDK.capture(error:)` or `SentrySDK.capture(message:)`, the SDK constructs a `SentryEvent` internally. You can also build one directly for full control over its contents.
+
+## Creating and capturing an event
+
+<CodeGroup>
+
+```swift Swift
+let event = Event(level: .error)
+event.message = SentryMessage(formatted: "Something went wrong")
+event.tags = ["screen": "checkout"]
+SentrySDK.capture(event: event)
+```
+
+```objc Objective-C
+SentryEvent *event = [[SentryEvent alloc] initWithLevel:kSentryLevelError];
+event.message = [[SentryMessage alloc] initWithFormatted:@"Something went wrong"];
+event.tags = @{@"screen": @"checkout"};
+[SentrySDK captureEvent:event];
+```
+
+</CodeGroup>
+
+## Initializers
+
+<ResponseField name="init()" type="Event">
+  Creates an event with `level` set to `.error` and automatically assigns an `eventId` and `platform`.
+</ResponseField>
+
+<ResponseField name="init(level:)" type="Event">
+  Creates an event with the specified `SentryLevel`.
+</ResponseField>
+
+<ResponseField name="init(error:)" type="Event">
+  Creates an event from an `NSError`, setting `level` to `.error`. The SDK serialises the error and any underlying errors into the `exceptions` field before sending.
+</ResponseField>
+
+## Properties
+
+### Identity and metadata
+
+<ResponseField name="eventId" type="SentryId" required>
+  Unique identifier for this event. Set automatically by the initializer.
+</ResponseField>
+
+<ResponseField name="platform" type="String" required>
+  Platform string used for server-side symbolication. Defaults to `"cocoa"`. Do not change this value.
+</ResponseField>
+
+<ResponseField name="type" type="String">
+  Event type: `nil` for errors, `"default"` for messages, or `"transaction"` for performance events. Managed automatically.
+</ResponseField>
+
+<ResponseField name="timestamp" type="Date">
+  When the event occurred. Set automatically if not provided.
+</ResponseField>
+
+<ResponseField name="startTimestamp" type="Date">
+  When the event started. Primarily used for transaction events.
+</ResponseField>
+
+### Severity
+
+<ResponseField name="level" type="SentryLevel" required>
+  Severity of the event. See [SentryLevel](#sentrylevel-enum) below.
+</ResponseField>
+
+### Message and error
+
+<ResponseField name="message" type="SentryMessage">
+  Human-readable description of the event. Use `SentryMessage(formatted:)` for simple strings or supply format and params for structured messages.
+</ResponseField>
+
+<ResponseField name="error" type="NSError">
+  The originating `NSError`. This property is **not serialised directly** — when the SDK prepares the event, it converts the error and any underlying errors into the `exceptions` array. Useful for inspecting the raw error in `beforeSend`.
+</ResponseField>
+
+### Release and environment
+
+<ResponseField name="releaseName" type="String">
+  Release identifier (e.g. `"MyApp@2.1.0+42"`). Populated automatically from your SDK options. Override only when needed.
+</ResponseField>
+
+<ResponseField name="dist" type="String">
+  Distribution within a release (e.g. a build number). Populated automatically.
+</ResponseField>
+
+<ResponseField name="environment" type="String">
+  Deployment environment (e.g. `"production"`, `"staging"`). Populated automatically from SDK options.
+</ResponseField>
+
+### Routing and grouping
+
+<ResponseField name="logger" type="String">
+  Name of the logger that created the event (e.g. `"com.myapp.checkout"`).
+</ResponseField>
+
+<ResponseField name="serverName" type="String">
+  Host name or device identifier. Useful for server-side apps built with Swift.
+</ResponseField>
+
+<ResponseField name="transaction" type="String">
+  Name of the active transaction when the event occurred.
+</ResponseField>
+
+<ResponseField name="fingerprint" type="[String]">
+  Override Sentry's default grouping algorithm. All events sharing the same fingerprint are grouped into one issue. Example: `["my-custom-group", "{{ default }}"]`.
+</ResponseField>
+
+### User and context
+
+<ResponseField name="user" type="User">
+  The affected user. See [SentryUser](/api/user).
+</ResponseField>
+
+<ResponseField name="tags" type="[String: String]">
+  Arbitrary key-value string pairs indexed and searchable in Sentry. For `SentryTransaction` events accessed in `beforeSend`, this merges event tags and tracer tags (tracer tags take precedence).
+
+  <Warning>
+    In Objective-C, you must explicitly call the setter after mutating the dictionary to persist changes (e.g. `transaction.tags = modifiedDict`).
+  </Warning>
+</ResponseField>
+
+<ResponseField name="extra" type="[String: Any]">
+  Arbitrary additional data attached to the event. Not indexed for search. Use `tags` for filterable data.
+</ResponseField>
+
+<ResponseField name="context" type="[String: [String: Any]]">
+  Meta information organised by context key (e.g. `"device"`, `"os"`, `"app"`). Populated and maintained automatically by the SDK.
+</ResponseField>
+
+<ResponseField name="modules" type="[String: String]">
+  Module versions present at the time of the event (e.g. `["MyLib": "1.2.3"]`).
+</ResponseField>
+
+<ResponseField name="sdk" type="[String: Any]">
+  SDK metadata including name, version, integrations, and features. Maintained automatically — do not modify.
+</ResponseField>
+
+### Debug and stack information
+
+<ResponseField name="breadcrumbs" type="[Breadcrumb]">
+  Breadcrumb trail leading up to the event. Populated automatically from the active scope's breadcrumb buffer.
+</ResponseField>
+
+<ResponseField name="threads" type="[SentryThread]">
+  Thread state captured at the time of a crash or user-reported exception.
+</ResponseField>
+
+<ResponseField name="exceptions" type="[SentryException]">
+  Exception chain, oldest first. Multiple entries indicate a wrapped-exception chain.
+</ResponseField>
+
+<ResponseField name="stacktrace" type="SentryStacktrace">
+  A standalone stack trace sent alongside thread information.
+</ResponseField>
+
+<ResponseField name="debugMeta" type="[SentryDebugMeta]">
+  Binary images loaded at runtime, used for symbolication on the Sentry server.
+</ResponseField>
+
+<ResponseField name="request" type="SentryRequest">
+  HTTP request information associated with the event (URL, method, headers, body).
+</ResponseField>
+
+## SentryLevel enum
+
+Used by both `SentryEvent` and `SentryBreadcrumb` to express severity.
+
+| Swift value | ObjC constant        | Raw value | Description                              |
+|-------------|----------------------|-----------|------------------------------------------|
+| `.none`     | `kSentryLevelNone`   | `0`       | No severity assigned                     |
+| `.debug`    | `kSentryLevelDebug`  | `1`       | Verbose diagnostic information           |
+| `.info`     | `kSentryLevelInfo`   | `2`       | Informational messages                   |
+| `.warning`  | `kSentryLevelWarning`| `3`       | Non-critical issues that merit attention |
+| `.error`    | `kSentryLevelError`  | `4`       | Errors affecting a single operation      |
+| `.fatal`    | `kSentryLevelFatal`  | `5`       | Unrecoverable errors; app may crash      |
+
+## Modifying events before send
+
+Use the `beforeSend` callback in your SDK options to inspect or mutate every event before it leaves the device. Return `nil` to drop the event entirely.
+
+<CodeGroup>
+
+```swift Swift
+options.beforeSend = { event in
+    // Drop events with no message or error
+    if event.message == nil && event.exceptions == nil {
+        return nil
+    }
+    event.tags?["app_mode"] = "release"
+    return event
+}
+```
+
+```objc Objective-C
+options.beforeSend = ^SentryEvent * _Nullable(SentryEvent * _Nonnull event) {
+    if (event.message == nil && event.exceptions == nil) {
+        return nil;
+    }
+    NSMutableDictionary *tags = [event.tags mutableCopy] ?: [[NSMutableDictionary alloc] init];
+    tags[@"app_mode"] = @"release";
+    event.tags = tags;
+    return event;
+};
+```
+
+</CodeGroup>

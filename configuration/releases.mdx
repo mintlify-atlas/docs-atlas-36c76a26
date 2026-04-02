@@ -1,0 +1,126 @@
+---
+title: "Releases & versions"
+description: "Understand how the Sentry Cocoa SDK identifies releases and how to upload dSYMs for symbolicated stack traces."
+keywords: ["release", "releaseName", "dist", "dSYM", "symbolication", "sentry-cli", "CFBundleVersion", "CFBundleShortVersionString"]
+---
+
+Releases let you track which version of your app an issue was introduced in, see the rate of regressions across deployments, and correlate errors with specific code changes in your version control system.
+
+## Auto-detected release name
+
+The SDK automatically constructs `releaseName` from your app's bundle metadata:
+
+```
+{CFBundleIdentifier}@{CFBundleShortVersionString}+{CFBundleVersion}
+```
+
+For example, an app with bundle identifier `com.example.myapp`, marketing version `1.2.0`, and build number `47` produces:
+
+```
+com.example.myapp@1.2.0+47
+```
+
+You do not need to set `releaseName` manually unless you want a different format.
+
+## Overriding the release name
+
+To use a custom release name—for example, a Git commit SHA or a custom tag:
+
+<CodeGroup>
+
+```swift AppDelegate.swift
+SentrySDK.start { options in
+    options.dsn = "https://examplePublicKey@o0.ingest.sentry.io/0"
+    options.releaseName = "com.example.myapp@1.2.0"
+}
+```
+
+```objc AppDelegate.m
+[SentrySDK startWithConfigureOptions:^(SentryOptions *options) {
+    options.dsn = @"https://examplePublicKey@o0.ingest.sentry.io/0";
+    options.releaseName = @"com.example.myapp@1.2.0";
+}];
+```
+
+</CodeGroup>
+
+<Tip>
+Keep `releaseName` consistent with the name you pass to `sentry-cli` when uploading dSYMs. Mismatched names prevent Sentry from symbolizing stack traces.
+</Tip>
+
+## Distribution (`dist`)
+
+The `dist` option disambiguates multiple builds that share the same release name. A typical use case is an App Store submission and an Ad Hoc distribution built from the same source at the same version number.
+
+```swift
+SentrySDK.start { options in
+    options.dsn = "https://examplePublicKey@o0.ingest.sentry.io/0"
+    options.dist = Bundle.main.infoDictionary?["CFBundleVersion"] as? String
+}
+```
+
+When you search for issues in the Sentry dashboard, you can filter by `dist` to isolate crashes from a specific build variant.
+
+## Uploading dSYMs for symbolication
+
+Sentry requires dSYM (debug symbol) files to convert raw memory addresses in crash reports into human-readable function names and line numbers.
+
+<Steps>
+
+<Step title="Install sentry-cli">
+
+```bash
+brew install getsentry/tools/sentry-cli
+```
+
+Or download the binary directly from the [sentry-cli releases page](https://github.com/getsentry/sentry-cli/releases).
+
+</Step>
+
+<Step title="Authenticate">
+
+```bash
+sentry-cli login
+```
+
+</Step>
+
+<Step title="Upload dSYMs after an archive build">
+
+```bash
+sentry-cli debug-files upload \
+  --org YOUR_ORG_SLUG \
+  --project YOUR_PROJECT_SLUG \
+  /path/to/YourApp.xcarchive/dSYMs
+```
+
+Replace the path with the `.xcarchive` produced by `xcodebuild archive` or Xcode's **Product → Archive** menu.
+
+</Step>
+
+</Steps>
+
+## Automating dSYM uploads with an Xcode run script
+
+Add a **Run Script** build phase to your target that runs after the link step. This uploads symbols automatically every time you archive:
+
+```bash
+sentry-cli debug-files upload \
+  --org "${SENTRY_ORG}" \
+  --project "${SENTRY_PROJECT}" \
+  "${DWARF_DSYM_FOLDER_PATH}"
+```
+
+Set `SENTRY_ORG`, `SENTRY_PROJECT`, and `SENTRY_AUTH_TOKEN` in your Xcode scheme's environment variables or in a `.sentryclirc` file at the root of your repository.
+
+<Note>
+For App Store builds, Xcode may strip dSYMs by default. Verify that **Debug Information Format** is set to **DWARF with dSYM File** in the release build configuration's **Build Settings**.
+</Note>
+
+## Verifying symbolication
+
+After uploading, trigger a test crash and check the resulting issue in Sentry. A fully symbolicated stack trace shows function names, file paths, and line numbers instead of hex addresses. If frames still appear as addresses, confirm:
+
+1. The dSYM UUID matches the binary UUID (`dwarfdump --uuid YourApp.app/YourApp`).
+2. The `releaseName` in the SDK matches the release you uploaded dSYMs against.
+3. The upload completed without errors (check `sentry-cli` output or the **Debug Files** page in your project settings).

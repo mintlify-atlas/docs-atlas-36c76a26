@@ -1,0 +1,347 @@
+---
+title: "Performance Monitoring"
+description: "Measure app startup, HTTP requests, Core Data, file I/O, and UI interactions automatically. Create custom transactions and spans for any code path."
+keywords: ["performance", "tracing", "transactions", "spans", "ttid", "ttfd", "distributed tracing"]
+---
+
+Performance Monitoring lets you track latency across your entire application — from app launch through network calls and database queries. The SDK can instrument common operations automatically and provides a manual API for everything else.
+
+## Enabling performance monitoring
+
+Set `tracesSampleRate` to a value between `0.0` and `1.0` to activate tracing. A value of `0.1` samples 10% of transactions.
+
+<CodeGroup>
+
+```swift Swift
+import Sentry
+
+SentrySDK.start { options in
+    options.dsn = "___DSN___"
+    options.tracesSampleRate = 0.1 // sample 10% of transactions
+}
+```
+
+```objc Objective-C
+@import Sentry;
+
+[SentrySDK startWithConfigureOptions:^(SentryOptions *options) {
+    options.dsn = @"___DSN___";
+    options.tracesSampleRate = @0.1;
+}];
+```
+
+</CodeGroup>
+
+<Note>
+Setting `tracesSampleRate` to `0` or `nil` disables tracing entirely. Setting it to `1.0` captures every transaction. Use a lower value in production to control volume.
+</Note>
+
+## Automatic instrumentation
+
+The SDK instruments several subsystems out of the box. All of these rely on `enableAutoPerformanceTracing = true` (the default).
+
+### HTTP requests
+
+`enableNetworkTracking` (default: `true`) creates a child span for every `URLSession` data task that matches `tracePropagationTargets`.
+
+<CodeGroup>
+
+```swift Swift
+options.enableNetworkTracking = true // default
+```
+
+```objc Objective-C
+options.enableNetworkTracking = YES;
+```
+
+</CodeGroup>
+
+### Core Data
+
+`enableCoreDataTracing` (default: `true`) traces `NSFetchRequest` executions and save operations.
+
+<CodeGroup>
+
+```swift Swift
+options.enableCoreDataTracing = true // default
+```
+
+```objc Objective-C
+options.enableCoreDataTracing = YES;
+```
+
+</CodeGroup>
+
+### File I/O
+
+`enableFileIOTracing` (default: `true`) wraps `NSData` read and write calls with spans.
+
+<CodeGroup>
+
+```swift Swift
+options.enableFileIOTracing = true // default
+```
+
+```objc Objective-C
+options.enableFileIOTracing = YES;
+```
+
+</CodeGroup>
+
+### UIViewController tracing (iOS / tvOS / visionOS)
+
+`enableUIViewControllerTracing` (default: `true`) creates a transaction for each `UIViewController` that appears on screen, measuring the time from `viewDidLoad` to `viewDidAppear`.
+
+<CodeGroup>
+
+```swift Swift
+options.enableUIViewControllerTracing = true // default (iOS, tvOS, visionOS)
+```
+
+```objc Objective-C
+options.enableUIViewControllerTracing = YES;
+```
+
+</CodeGroup>
+
+### User interaction tracing (iOS / tvOS / visionOS)
+
+`enableUserInteractionTracing` (default: `true`) creates idle transactions for UI control interactions — button taps, switch toggles, and other `UIControl` actions via `sendAction:to:forEvent:`.
+
+<CodeGroup>
+
+```swift Swift
+options.enableUserInteractionTracing = true // default (iOS, tvOS, visionOS)
+```
+
+```objc Objective-C
+options.enableUserInteractionTracing = YES;
+```
+
+</CodeGroup>
+
+User interaction transactions are idle transactions: they stay open for `idleTimeout` seconds (default: 3 s) after all child spans have finished, then close automatically.
+
+### App start tracing
+
+`enableAutoPerformanceTracing` (default: `true`) measures the time from process start to the first rendered frame, broken into cold-start and warm-start spans.
+
+<CodeGroup>
+
+```swift Swift
+options.enableAutoPerformanceTracing = true // default
+```
+
+```objc Objective-C
+options.enableAutoPerformanceTracing = YES;
+```
+
+</CodeGroup>
+
+## Manual tracing
+
+Use `SentrySDK.startTransaction(name:operation:)` to create a transaction, then add child spans to measure individual operations within it.
+
+<CodeGroup>
+
+```swift Swift
+// Start a transaction and bind it to the current scope
+let transaction = SentrySDK.startTransaction(
+    name: "processOrder",
+    operation: "task",
+    bindToScope: true
+)
+
+// Create a child span for a sub-operation
+let dbSpan = transaction.startChild(operation: "db.query", description: "fetch product")
+
+do {
+    let products = try fetchProducts()
+    dbSpan.finish()
+} catch {
+    dbSpan.finish(status: .internalError)
+    SentrySDK.capture(error: error)
+}
+
+// Finish the transaction — sends it to Sentry
+transaction.finish()
+```
+
+```objc Objective-C
+// Start a transaction
+id<SentrySpan> transaction = [SentrySDK startTransactionWithName:@"processOrder"
+                                                       operation:@"task"
+                                                    bindToScope:YES];
+
+// Child span
+id<SentrySpan> dbSpan = [transaction startChildWithOperation:@"db.query"
+                                                 description:@"fetch product"];
+
+NSError *error = nil;
+NSArray *products = [self fetchProductsWithError:&error];
+if (error) {
+    [dbSpan finishWithStatus:kSentrySpanStatusInternalError];
+    [SentrySDK captureError:error];
+} else {
+    [dbSpan finish];
+}
+
+[transaction finish];
+```
+
+</CodeGroup>
+
+## Dynamic sampling with `tracesSampler`
+
+When you need per-transaction control over sampling, use `tracesSampler` instead of (or in addition to) `tracesSampleRate`. The callback receives a `SentrySamplingContext` and must return a rate between `0.0` and `1.0`, or `nil` to fall back to `tracesSampleRate`.
+
+<CodeGroup>
+
+```swift Swift
+SentrySDK.start { options in
+    options.dsn = "___DSN___"
+    options.tracesSampler = { context in
+        // Always trace checkout flows
+        if context.customSamplingContext["flow"] as? String == "checkout" {
+            return 1.0
+        }
+        // Sample 5% of everything else
+        return 0.05
+    }
+}
+```
+
+```objc Objective-C
+[SentrySDK startWithConfigureOptions:^(SentryOptions *options) {
+    options.dsn = @"___DSN___";
+    options.tracesSampler = ^NSNumber * _Nullable(SentrySamplingContext *context) {
+        if ([context.customSamplingContext[@"flow"] isEqualToString:@"checkout"]) {
+            return @1.0;
+        }
+        return @0.05;
+    };
+}];
+```
+
+</CodeGroup>
+
+## Distributed tracing
+
+### Propagation targets
+
+`tracePropagationTargets` controls which outgoing HTTP requests receive `sentry-trace` and `baggage` headers. By default, all requests are instrumented.
+
+<CodeGroup>
+
+```swift Swift
+options.tracePropagationTargets = [
+    "api.example.com",
+    try! NSRegularExpression(pattern: "https://.*\\.internal\\.example\\.com")
+]
+```
+
+```objc Objective-C
+options.tracePropagationTargets = @[
+    @"api.example.com",
+    [NSRegularExpression regularExpressionWithPattern:@"https://.*\\.internal\\.example\\.com"
+                                             options:0
+                                               error:nil]
+];
+```
+
+</CodeGroup>
+
+### W3C `traceparent` header
+
+Set `enablePropagateTraceparent = true` to also send the W3C Trace Context `traceparent` header on matching requests. This is useful when downstream services only support OpenTelemetry/W3C propagation.
+
+<CodeGroup>
+
+```swift Swift
+options.enablePropagateTraceparent = true
+```
+
+```objc Objective-C
+options.enablePropagateTraceparent = YES;
+```
+
+</CodeGroup>
+
+## Failed request capture
+
+`enableCaptureFailedRequests` (default: `true`) converts HTTP error responses into Sentry error events. By default it captures responses with status codes in the 500–599 range.
+
+<CodeGroup>
+
+```swift Swift
+options.enableCaptureFailedRequests = true // default
+
+// Extend to also capture 4xx client errors
+options.failedRequestStatusCodes = [
+    HttpStatusCodeRange(min: 400, max: 599)
+]
+```
+
+```objc Objective-C
+options.enableCaptureFailedRequests = YES;
+
+options.failedRequestStatusCodes = @[
+    [[HttpStatusCodeRange alloc] initWithMin:400 max:599]
+];
+```
+
+</CodeGroup>
+
+## Time to full display (TTFD)
+
+`enableTimeToFullDisplayTracing` (default: `false`) extends UIViewController transactions to wait for your explicit signal that all content has rendered — beyond the first frame.
+
+<Steps>
+  <Step title="Enable the option">
+
+    <CodeGroup>
+
+    ```swift Swift
+    options.enableTimeToFullDisplayTracing = true
+    ```
+
+    ```objc Objective-C
+    options.enableTimeToFullDisplayTracing = YES;
+    ```
+
+    </CodeGroup>
+
+  </Step>
+  <Step title="Call reportFullyDisplayed() when content is ready">
+
+    Call `SentrySDK.reportFullyDisplayed()` once all data has loaded and the screen is complete. If you never call it, the span closes automatically after 30 seconds with a `DeadlineExceeded` status.
+
+    <CodeGroup>
+
+    ```swift Swift
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        loadData { [weak self] in
+            // All content is visible
+            SentrySDK.reportFullyDisplayed()
+        }
+    }
+    ```
+
+    ```objc Objective-C
+    - (void)viewDidLoad {
+        [super viewDidLoad];
+        [self loadDataWithCompletion:^{
+            [SentrySDK reportFullyDisplayed];
+        }];
+    }
+    ```
+
+    </CodeGroup>
+
+  </Step>
+</Steps>
+
+<Tip>
+Use TTFD together with `enableUIViewControllerTracing` to get both Time to Initial Display (TTID) and Time to Full Display (TTFD) in the same transaction.
+</Tip>

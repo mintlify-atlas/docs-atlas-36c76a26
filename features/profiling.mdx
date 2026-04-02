@@ -1,0 +1,186 @@
+---
+title: 'Profiling'
+description: 'Capture stack traces across all threads to identify CPU hotspots and performance regressions in your app.'
+keywords: ['profiling', 'performance', 'flamegraph', 'continuous profiling', 'UI profiling', 'app launch']
+---
+
+The Sentry profiler captures the stack traces of all running threads at regular intervals. You can view aggregated results as flame graphs in the Sentry performance UI to find where your app spends its time.
+
+<Info>
+Profiling is supported on iOS and macOS. tvOS is not supported. watchOS and visionOS are not supported. The profiler is automatically disabled when a thread sanitizer is attached.
+</Info>
+
+## Profiling modes
+
+The SDK supports three profiling modes. Choose the one that fits your use case:
+
+<AccordionGroup>
+  <Accordion title="UI Profiling (recommended)">
+    Also called continuous profiling V2. This is the recommended mode for most apps. Configure it with `options.configureProfiling`. Supports both automatic (trace-based) and manual lifecycle control, plus configurable session sample rates and app launch profiling.
+  </Accordion>
+  <Accordion title="Continuous profiling (beta)">
+    The original continuous profiling implementation. Start and stop the profiler explicitly with `SentrySDK.startProfiler()` / `SentrySDK.stopProfiler()`. Does not require tracing to be enabled. Use this when you need precise manual control without setting up the full `SentryProfileOptions` configuration.
+  </Accordion>
+  <Accordion title="Transaction profiling (legacy)">
+    The profiler starts automatically with each sampled transaction and stops when the transaction ends. Controlled by `options.profilesSampleRate` or `options.profilesSampler`. Profiles are attached to the transaction envelope. If you are already using transaction profiling and it covers your needs, no migration is necessary.
+  </Accordion>
+</AccordionGroup>
+
+<Warning>
+If `options.profilesSampleRate` or `options.profilesSampler` is set to a non-nil value, transaction profiling is active and `configureProfiling` / `SentrySDK.startProfiler()` have no effect.
+</Warning>
+
+## UI Profiling (recommended)
+
+Enable UI Profiling by providing a `configureProfiling` block when starting the SDK. You must also enable tracing when using the `.trace` lifecycle.
+
+<CodeGroup>
+
+```swift Swift
+SentrySDK.start { options in
+    options.dsn = "___PUBLIC_DSN___"
+
+    // Enable tracing (required for .trace lifecycle)
+    options.tracesSampleRate = 1.0
+
+    options.configureProfiling = { profiling in
+        profiling.lifecycle = .trace         // auto-start/-stop with root spans
+        profiling.sessionSampleRate = 1.0    // profile 100 % of sessions
+        profiling.profileAppStarts = true    // also profile app launch
+    }
+}
+```
+
+```objc Objective-C
+[SentrySDK startWithConfigureOptions:^(SentryOptions *options) {
+    options.dsn = @"___PUBLIC_DSN___";
+
+    options.tracesSampleRate = @1.0;
+
+    options.configureProfiling = ^(SentryProfileOptions *profiling) {
+        profiling.lifecycle = SentryProfileLifecycleTrace;
+        profiling.sessionSampleRate = 1.0;
+        profiling.profileAppStarts = YES;
+    };
+}];
+```
+
+</CodeGroup>
+
+### SentryProfileOptions reference
+
+| Property | Type | Default | Description |
+|---|---|---|---|
+| `lifecycle` | `SentryProfileLifecycle` | `.manual` | Controls when the profiler starts and stops. |
+| `sessionSampleRate` | `Float` | `0` | Fraction of user sessions to profile. `0` = never, `1.0` = always. Evaluated at SDK start and on each foreground event. |
+| `profileAppStarts` | `Bool` | `false` | Start profiling as early as possible during app launch. |
+
+### Lifecycle modes
+
+<Tabs>
+  <Tab title=".trace">
+    The profiler starts automatically when at least one root span becomes active and stops when all root spans have finished.
+
+    ```swift Swift
+    options.configureProfiling = { profiling in
+        profiling.lifecycle = .trace
+        profiling.sessionSampleRate = 1.0
+    }
+    ```
+
+    - Requires `tracesSampleRate` or `tracesSampler` to be configured.
+    - Sampling is re-evaluated per root span. If multiple root spans overlap and some are not sampled, profiling continues until the last sampled root span ends.
+    - When the last root span finishes, the profiler continues running until the end of the current timed upload interval, so that the tail of the data is not lost.
+  </Tab>
+  <Tab title=".manual">
+    You control when the profiler runs by calling `SentrySDK.startProfiler()` and `SentrySDK.stopProfiler()`.
+
+    ```swift Swift
+    options.configureProfiling = { profiling in
+        profiling.lifecycle = .manual
+        profiling.sessionSampleRate = 0.5  // profile 50 % of sessions
+    }
+
+    // Start profiling when your critical path begins
+    SentrySDK.startProfiler()
+
+    // ... do work ...
+
+    // Stop when finished; data is uploaded at the next interval boundary
+    SentrySDK.stopProfiler()
+    ```
+
+    - `sessionSampleRate` is evaluated at SDK start. If the session is not sampled, `startProfiler()` is a no-op.
+    - `stopProfiler()` does not immediately stop the profiler. It finishes the current upload interval and then stops, so the final chunk of data is not lost.
+  </Tab>
+</Tabs>
+
+## Continuous profiling (beta)
+
+Use `SentrySDK.startProfiler()` and `SentrySDK.stopProfiler()` without configuring `configureProfiling` for the simplest continuous profiling setup:
+
+```swift Swift
+SentrySDK.start { options in
+    options.dsn = "___PUBLIC_DSN___"
+    // Do NOT set profilesSampleRate or configureProfiling
+}
+
+// Start manually at any point
+SentrySDK.startProfiler()
+
+// Stop when the work you care about is complete
+SentrySDK.stopProfiler()
+```
+
+<Warning>
+Continuous profiling is an experimental feature and may still contain bugs.
+</Warning>
+
+## Transaction profiling (legacy)
+
+Transaction-based profiling ties the profiler to transactions via `SentryOptions.profilesSampleRate` or `SentryOptions.profilesSampler`. These properties are available in Objective-C and are referenced in the ObjC API surface. If you are using these options and they cover your needs, no migration is required.
+
+The profiler runs on a dedicated background thread and automatically times out after **30 seconds** if the transaction has not ended. It also stops automatically when the app is sent to the background.
+
+<Note>
+In SDK v9, `SentryOptions.enableProfiling` (the legacy boolean) was removed. If you were using `enableProfiling = true`, migrate to `configureProfiling` (UI Profiling) as shown above.
+</Note>
+
+## App launch profiling
+
+Set `profileAppStarts = true` on `SentryProfileOptions` to start the profiler before `SentrySDK.start` has even completed, capturing activity during the earliest phase of your app's lifecycle.
+
+```swift Swift
+options.configureProfiling = { profiling in
+    profiling.lifecycle = .trace
+    profiling.sessionSampleRate = 1.0
+    profiling.profileAppStarts = true
+}
+```
+
+How the launch profile ends depends on the lifecycle:
+
+- **`.trace` lifecycle** — the profiler stops automatically when the root span associated with app startup ends (e.g., after time-to-initial-display tracking completes).
+- **`.manual` lifecycle** — you must call `SentrySDK.stopProfiler()` when your app startup is complete.
+
+<Note>
+`sessionSampleRate` is evaluated on the *previous* launch when `profileAppStarts = true`. The sample decision written to disk during one launch controls whether profiling activates on the next launch.
+</Note>
+
+## Platform availability
+
+| Platform | Supported |
+|---|---|
+| iOS | Yes |
+| macOS | Yes |
+| tvOS | No |
+| watchOS | No |
+| visionOS | No |
+
+The `configureProfiling` option and `SentrySDK.startProfiler()` / `SentrySDK.stopProfiler()` are compiled out on watchOS and visionOS.
+
+## Known limitations
+
+- The profiler is automatically disabled when a **thread sanitizer** is attached to the process.
+- Transaction profiling supports only one profiler instance at a time. Instances that have timed out are kept in memory until all concurrent traces have been serialised.
+- `stopProfiler()` does not immediately halt the profiler — data is uploaded at timed intervals, and the profiler stops after the current interval completes.

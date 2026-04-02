@@ -1,0 +1,125 @@
+{
+  "projectType": "sdk-library",
+  "projectName": "Sentry Cocoa SDK",
+  "projectDescription": "The official Sentry SDK for Apple platforms (iOS, macOS, tvOS, watchOS, iPadOS, visionOS), providing crash reporting, performance monitoring, session replay, and more.",
+  "theme": "palm",
+  "primaryColor": "#5b3876",
+  "lightColor": "#ac93b6",
+  "darkColor": "#d9d0df",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "installation",
+              "quickstart"
+            ]
+          },
+          {
+            "group": "Configuration",
+            "pages": [
+              "configuration/options",
+              "configuration/environments",
+              "configuration/releases",
+              "configuration/filtering"
+            ]
+          },
+          {
+            "group": "Features",
+            "pages": [
+              "features/crash-reporting",
+              "features/performance",
+              "features/session-replay",
+              "features/user-feedback",
+              "features/profiling",
+              "features/app-hangs",
+              "features/breadcrumbs"
+            ]
+          },
+          {
+            "group": "Integrations",
+            "pages": [
+              "integrations/swiftui",
+              "integrations/third-party",
+              "integrations/hybrid-sdks"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/migration",
+              "guides/troubleshooting"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Core API",
+            "pages": [
+              "api/sentry-sdk",
+              "api/options",
+              "api/scope",
+              "api/hub"
+            ]
+          },
+          {
+            "group": "Data Types",
+            "pages": [
+              "api/event",
+              "api/breadcrumb",
+              "api/user",
+              "api/attachment",
+              "api/span"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Automatic crash reporting (signals, Mach exceptions, ObjC/C++ exceptions)",
+    "Performance monitoring with automatic tracing (HTTP, Core Data, File I/O, UIViewController)",
+    "Session Replay (iOS 16+) with privacy masking controls",
+    "User Feedback widget and API",
+    "Sampling profiler (transaction and continuous modes)",
+    "App Hang detection (fully- and non-fully-blocking)",
+    "Watchdog termination (OOM crash) detection",
+    "Automatic breadcrumb collection",
+    "Release health and session tracking",
+    "SwiftUI performance tracing via TracedView",
+    "Distributed tracing with W3C traceparent support",
+    "MetricKit integration (iOS 15+, macOS 12+)"
+  ],
+  "publicApiSurface": [
+    "SentrySDK.start(configureOptions:)",
+    "SentrySDK.capture(error:)",
+    "SentrySDK.capture(exception:)",
+    "SentrySDK.capture(event:)",
+    "SentrySDK.capture(message:)",
+    "SentrySDK.configureScope(_:)",
+    "SentrySDK.startTransaction(name:operation:)",
+    "SentrySDK.flush(_:)",
+    "SentrySDK.close()",
+    "SentrySDK.reportFullyDisplayed()",
+    "SentryOptions",
+    "SentryScope",
+    "SentryHub",
+    "SentryClient",
+    "SentryEvent",
+    "SentryBreadcrumb",
+    "SentryUser",
+    "SentryAttachment",
+    "SentrySpanProtocol",
+    "SentryReplayOptions",
+    "SentryUserFeedbackConfiguration",
+    "SentryProfileOptions",
+    "TracedView (SentrySwiftUI)"
+  ]
+}

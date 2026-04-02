@@ -1,0 +1,314 @@
+---
+title: "SentrySDK"
+description: "The primary static entry point for the Sentry Cocoa SDK. Use these methods to initialize the SDK, capture errors and events, manage scope, and control the SDK lifecycle."
+---
+
+`SentrySDK` is a final class that exposes a static API. Most applications interact exclusively with this class after initialization.
+
+## Initialization
+
+### `start(configureOptions:)`
+
+Initializes the SDK with a configuration block. Call this on the main thread, typically in `application(_:didFinishLaunchingWithOptions:)` or your `@main` entry point.
+
+```swift
+SentrySDK.start { options in
+    options.dsn = "https://examplePublicKey@o0.ingest.sentry.io/0"
+    options.debug = true
+    options.tracesSampleRate = 1.0
+}
+```
+
+```objc
+[SentrySDK startWithConfigureOptions:^(SentryOptions *options) {
+    options.dsn = @"https://examplePublicKey@o0.ingest.sentry.io/0";
+    options.debug = YES;
+    options.tracesSampleRate = @1.0;
+}];
+```
+
+<ParamField body="configureOptions" type="(Options) -> Void" required>
+  A closure that receives a new `Options` instance. Configure it before the closure returns. The SDK uses the configured options to initialize the hub, client, and all integrations.
+</ParamField>
+
+<Note>
+  When called from a background thread, the SDK starts on the main thread asynchronously. The SDK does not start when running inside an Xcode preview.
+</Note>
+
+---
+
+## Capturing errors
+
+### `capture(error:)` → `SentryId`
+
+Captures a Swift or Objective-C error and sends it to Sentry using the current global scope.
+
+```swift
+do {
+    try riskyOperation()
+} catch {
+    SentrySDK.capture(error: error)
+}
+```
+
+<ParamField body="error" type="Error" required>
+  The error to capture. Bridged to `NSError` for transport.
+</ParamField>
+
+---
+
+### `capture(error:scope:)` → `SentryId`
+
+Captures an error with a specific scope. Only the data from the provided scope is attached — the global scope is **not** merged.
+
+```swift
+let scope = Scope()
+scope.setTag(value: "checkout", key: "flow")
+SentrySDK.capture(error: error, scope: scope)
+```
+
+<ParamField body="error" type="Error" required>
+  The error to capture.
+</ParamField>
+
+<ParamField body="scope" type="Scope" required>
+  The scope whose data is attached to this event. The global scope is ignored.
+</ParamField>
+
+---
+
+### `capture(error:withScope:)` — ObjC block variant
+
+Captures an error and lets you mutate scope data for only this call. The global scope is preserved and merged; only the mutations inside the block are call-scoped.
+
+```objc
+[SentrySDK captureError:error withScopeBlock:^(SentryScope *scope) {
+    [scope setTagValue:@"checkout" forKey:@"flow"];
+}];
+```
+
+<ParamField body="error" type="Error" required>
+  The error to capture.
+</ParamField>
+
+<ParamField body="block" type="(Scope) -> Void" required>
+  A block that receives and may mutate the current scope for this call only.
+</ParamField>
+
+---
+
+### `capture(exception:)` → `SentryId`
+
+Captures an Objective-C `NSException` and sends it to Sentry.
+
+```objc
+@try {
+    [self riskyOperation];
+} @catch (NSException *exception) {
+    [SentrySDK captureException:exception];
+}
+```
+
+<ParamField body="exception" type="NSException" required>
+  The Objective-C exception to capture.
+</ParamField>
+
+---
+
+### `capture(event:)` → `SentryId`
+
+Sends a manually constructed `Event` to Sentry using the current global scope.
+
+```swift
+let event = Event(level: .warning)
+event.message = SentryMessage(formatted: "Custom event")
+SentrySDK.capture(event: event)
+```
+
+<ParamField body="event" type="Event" required>
+  A fully or partially constructed `Event`. The SDK merges the global scope before sending.
+</ParamField>
+
+---
+
+### `capture(message:)` → `SentryId`
+
+Captures a plain string message and sends it as an event to Sentry.
+
+```swift
+SentrySDK.capture(message: "Something unexpected happened")
+```
+
+<ParamField body="message" type="String" required>
+  The message text to capture. The SDK wraps it in an `Event` at the default level.
+</ParamField>
+
+---
+
+## Scope
+
+### `configureScope(_:)`
+
+Mutates the global scope attached to the current hub. Changes made here persist for all subsequent events.
+
+```swift
+SentrySDK.configureScope { scope in
+    scope.setUser(User(userId: "user-123"))
+    scope.setTag(value: "premium", key: "plan")
+    scope.setExtra(value: true, key: "onboarding_complete")
+}
+```
+
+<ParamField body="callback" type="(Scope) -> Void" required>
+  A callback that receives the current global `Scope`. All mutations are retained.
+</ParamField>
+
+---
+
+### `addBreadcrumb(_:)`
+
+Adds a `Breadcrumb` to the current scope. When the total count exceeds `Options.maxBreadcrumbs`, the oldest breadcrumb is dropped.
+
+```swift
+let crumb = Breadcrumb()
+crumb.category = "auth"
+crumb.message = "User signed in"
+crumb.level = .info
+SentrySDK.addBreadcrumb(crumb)
+```
+
+<ParamField body="crumb" type="Breadcrumb" required>
+  The breadcrumb to append to the current scope.
+</ParamField>
+
+---
+
+## Performance
+
+### `startTransaction(name:operation:)` → `Span`
+
+Creates a transaction, binds it to the current hub, and returns it. The transaction is bound to scope by default.
+
+```swift
+let transaction = SentrySDK.startTransaction(name: "checkout", operation: "ui.action")
+// ... do work ...
+transaction.finish()
+```
+
+<ParamField body="name" type="String" required>
+  A human-readable name for the transaction shown in the Sentry UI.
+</ParamField>
+
+<ParamField body="operation" type="String" required>
+  A short code identifying the type of work being measured, e.g. `"db.query"`, `"http.client"`, `"ui.load"`.
+</ParamField>
+
+---
+
+### `startTransaction(name:operation:bindToScope:)` → `Span`
+
+Creates a transaction with explicit control over whether it is bound to the current scope.
+
+```swift
+let transaction = SentrySDK.startTransaction(
+    name: "background-sync",
+    operation: "task",
+    bindToScope: false
+)
+```
+
+<ParamField body="name" type="String" required>
+  A human-readable name for the transaction.
+</ParamField>
+
+<ParamField body="operation" type="String" required>
+  A short code identifying the type of operation.
+</ParamField>
+
+<ParamField body="bindToScope" type="Bool" required>
+  When `true`, the SDK sets this transaction as the active span on the current scope. Pass `false` for background work that should not influence the current user-facing scope.
+</ParamField>
+
+---
+
+## SDK lifecycle
+
+### `flush(_:)`
+
+Blocks the calling thread until all queued and cached envelopes are sent, or until the timeout elapses. If there is no network connection, the function returns immediately.
+
+```swift
+SentrySDK.flush(timeout: 2.0)
+```
+
+<ParamField body="timeout" type="TimeInterval" required>
+  Maximum time in seconds to wait for the flush to complete.
+</ParamField>
+
+<Warning>
+  Do not call `flush` on the main thread in production. Use it at app shutdown (e.g., `applicationWillTerminate`) or in a background task.
+</Warning>
+
+---
+
+### `close()`
+
+Shuts down the SDK: uninstalls all integrations, calls `flush` with `Options.shutdownTimeInterval`, and disposes the current hub and client. Call `start` again to reinitialize.
+
+```swift
+SentrySDK.close()
+```
+
+---
+
+### `reportFullyDisplayed()`
+
+Signals to the ongoing `UIViewController` transaction that the screen is fully loaded and displayed, completing the Time to Full Display (TTFD) span.
+
+```swift
+override func viewDidAppear(_ animated: Bool) {
+    super.viewDidAppear(animated)
+    SentrySDK.reportFullyDisplayed()
+}
+```
+
+<Tip>
+  Enable `Options.enableTimeToFullDisplayTracing` to use this method. If `reportFullyDisplayed()` is never called, the TTFD span finishes automatically after 30 seconds with a `DeadlineExceeded` status.
+</Tip>
+
+---
+
+## User feedback
+
+### `capture(feedback:)`
+
+Sends a `SentryFeedback` object to Sentry. Build your own UI and submit the feedback programmatically.
+
+```swift
+let eventId = SentrySDK.capture(error: error)
+
+let feedback = SentryFeedback(
+    message: "The app crashed when I tapped checkout.",
+    name: "Jane Smith",
+    email: "jane@example.com",
+    associatedEventId: eventId
+)
+SentrySDK.capture(feedback: feedback)
+```
+
+In Objective-C, use `[SentrySDK captureFeedback:feedback]`.
+
+<Note>
+  For a fully managed feedback UI on iOS, configure `Options.configureUserFeedback` instead. See the [User Feedback](/features/user-feedback) guide.
+</Note>
+
+---
+
+## Static properties
+
+| Property | Type | Description |
+|---|---|---|
+| `isEnabled` | `Bool` | `true` if the SDK has been started and is not closed. |
+| `span` | `Span?` | The active transaction or span currently bound to the scope. |
+| `lastRunStatus` | `SentryLastRunStatus` | The crash status of the previous run: `.didCrash`, `.didNotCrash`, or `.unknown`. |
+| `detectedStartUpCrash` | `Bool` | `true` if the SDK detected a crash within 2 seconds of initialization. |

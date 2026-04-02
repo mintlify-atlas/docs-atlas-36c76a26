@@ -1,0 +1,258 @@
+---
+title: "Crash Reporting"
+description: "Automatically detect and report crashes — including signals, Mach exceptions, ObjC exceptions, and C++ exceptions — with full stack traces."
+keywords: ["crash", "crash reporting", "signals", "mach exceptions", "symbolication", "dsym"]
+---
+
+The Sentry Cocoa SDK captures crashes automatically. When a crash occurs, the SDK records the event to disk and sends it on the next app launch. Crash reporting is **enabled by default** via `enableCrashHandler = true`.
+
+<Note>
+Crash reporting is automatically disabled when a debugger is attached. Events captured while debugging are not recorded to disk.
+</Note>
+
+## Crash types detected
+
+The SDK uses [SentryCrash](https://github.com/getsentry/sentry-cocoa/tree/main/Sources/SentryCrash) — a fork of KSCrash — to intercept four categories of fatal termination:
+
+<CardGroup cols={2}>
+  <Card title="POSIX signals" icon="wave-sine">
+    Catches signals such as `SIGSEGV`, `SIGBUS`, `SIGABRT`, and `SIGILL` via `SentryCrashMonitor_Signal.c`.
+  </Card>
+  <Card title="Mach exceptions" icon="apple">
+    Intercepts low-level kernel exceptions (e.g. bad memory access, illegal instruction) via `SentryCrashMonitor_MachException.c`.
+  </Card>
+  <Card title="ObjC uncaught exceptions" icon="swift">
+    Installs an `NSUncaughtExceptionHandler` to catch `NSException` objects that were never handled via `SentryCrashMonitor_NSException.m`.
+  </Card>
+  <Card title="C++ exceptions" icon="code">
+    Hooks `std::terminate` to catch unhandled C++ exceptions via `SentryCrashMonitor_CPPException.cpp`.
+  </Card>
+</CardGroup>
+
+## Basic setup
+
+Pass `enableCrashHandler` in your `SentrySDK.start` call (it defaults to `true`, so explicit configuration is only needed if you want to disable it):
+
+<CodeGroup>
+
+```swift Swift
+import Sentry
+
+SentrySDK.start { options in
+    options.dsn = "___DSN___"
+    options.enableCrashHandler = true // default
+}
+```
+
+```objc Objective-C
+@import Sentry;
+
+[SentrySDK startWithConfigureOptions:^(SentryOptions *options) {
+    options.dsn = @"___DSN___";
+    options.enableCrashHandler = YES; // default
+}];
+```
+
+</CodeGroup>
+
+## Checking if the last run crashed
+
+Use the `onLastRunStatusDetermined` callback to respond when the SDK has determined whether the previous execution crashed. This replaces the deprecated `onCrashedLastRun` callback and is called regardless of whether a crash occurred.
+
+<CodeGroup>
+
+```swift Swift
+SentrySDK.start { options in
+    options.dsn = "___DSN___"
+    options.onLastRunStatusDetermined = { status, crashEvent in
+        switch status {
+        case .didCrash:
+            // crashEvent contains the crash Event object
+            print("Previous run crashed: \(crashEvent?.eventId ?? SentryId.empty)")
+        case .didNotCrash:
+            print("Previous run exited cleanly")
+        case .unknown:
+            // Should not occur inside this callback
+            break
+        @unknown default:
+            break
+        }
+    }
+}
+```
+
+```objc Objective-C
+[SentrySDK startWithConfigureOptions:^(SentryOptions *options) {
+    options.dsn = @"___DSN___";
+    options.onLastRunStatusDetermined = ^(SentryLastRunStatus status, SentryEvent * _Nullable crashEvent) {
+        if (status == SentryLastRunStatusDidCrash) {
+            NSLog(@"Previous run crashed: %@", crashEvent.eventId);
+        } else if (status == SentryLastRunStatusDidNotCrash) {
+            NSLog(@"Previous run exited cleanly");
+        }
+    };
+}];
+```
+
+</CodeGroup>
+
+### `SentryLastRunStatus` values
+
+| Value | When it is set |
+|---|---|
+| `unknown` | Before `SentrySDK.start` finishes initializing the crash reporter. Not observed inside `onLastRunStatusDetermined`. |
+| `didNotCrash` | The previous run ended without a recorded crash. Also reported when the crash occurred while a debugger was attached. |
+| `didCrash` | The previous run ended with a crash. The `crashEvent` parameter contains the crash event. |
+
+<Warning>
+`onLastRunStatusDetermined` is called once per `SentrySDK.start` lifecycle and is not guaranteed to be called on the main thread.
+</Warning>
+
+## macOS options
+
+### Uncaught NSException reporting
+
+On macOS, you can enable `enableUncaughtNSExceptionReporting` to catch uncaught `NSException` objects. This option registers the `NSApplicationCrashOnExceptions` UserDefault, which causes your app to terminate (rather than continue in a potentially corrupted state) when an unhandled exception occurs.
+
+<CodeGroup>
+
+```swift Swift
+SentrySDK.start { options in
+    options.dsn = "___DSN___"
+    options.enableUncaughtNSExceptionReporting = true
+}
+```
+
+```objc Objective-C
+[SentrySDK startWithConfigureOptions:^(SentryOptions *options) {
+    options.dsn = @"___DSN___";
+    options.enableUncaughtNSExceptionReporting = YES;
+}];
+```
+
+</CodeGroup>
+
+<Warning>
+Do not combine `enableUncaughtNSExceptionReporting` with `SentryCrashExceptionApplication`. Use one or the other — having both enabled leads to duplicate crash reports.
+</Warning>
+
+If you are already using `SentryCrashExceptionApplication` as your `NSPrincipalClass`, leave `enableUncaughtNSExceptionReporting` at its default value of `false`.
+
+### SIGTERM reporting
+
+The OS sends `SIGTERM` to your app before a forced `SIGKILL` during graceful shutdowns, watchdog terminations, CPU overuse, or OS-initiated app updates. Enable `enableSigtermReporting` to capture these terminations as events:
+
+<CodeGroup>
+
+```swift Swift
+SentrySDK.start { options in
+    options.dsn = "___DSN___"
+    options.enableSigtermReporting = true
+}
+```
+
+```objc Objective-C
+[SentrySDK startWithConfigureOptions:^(SentryOptions *options) {
+    options.dsn = @"___DSN___";
+    options.enableSigtermReporting = YES;
+}];
+```
+
+</CodeGroup>
+
+<Note>
+`enableSigtermReporting` defaults to `false`. `SIGTERM` can indicate a legitimate shutdown, so review events carefully before acting on them.
+</Note>
+
+## Manual error and exception capture
+
+You can report handled errors and exceptions directly without waiting for a crash:
+
+<CodeGroup>
+
+```swift Swift
+// Capture an NSError
+let error = NSError(domain: "com.example.MyApp", code: 42, userInfo: [
+    NSLocalizedDescriptionKey: "Something went wrong"
+])
+SentrySDK.capture(error: error)
+
+// Capture an NSException
+let exception = NSException(
+    name: NSExceptionName("MyException"),
+    reason: "Unexpected state encountered",
+    userInfo: nil
+)
+SentrySDK.capture(exception: exception)
+```
+
+```objc Objective-C
+// Capture an NSError
+NSError *error = [NSError errorWithDomain:@"com.example.MyApp"
+                                     code:42
+                                 userInfo:@{NSLocalizedDescriptionKey: @"Something went wrong"}];
+[SentrySDK captureError:error];
+
+// Capture an NSException
+NSException *exception = [NSException exceptionWithName:@"MyException"
+                                                 reason:@"Unexpected state encountered"
+                                               userInfo:nil];
+[SentrySDK captureException:exception];
+```
+
+</CodeGroup>
+
+### Adding context with scope
+
+Attach tags, extra data, or user information to events by configuring the scope before capturing:
+
+<CodeGroup>
+
+```swift Swift
+SentrySDK.configureScope { scope in
+    scope.setTag(value: "checkout", key: "flow")
+    scope.setExtra(value: ["itemCount": 3], key: "cart")
+    let user = User(userId: "user-42")
+    user.email = "user@example.com"
+    scope.setUser(user)
+}
+
+SentrySDK.capture(error: someError)
+```
+
+```objc Objective-C
+[SentrySDK configureScope:^(SentryScope *scope) {
+    [scope setTagValue:@"checkout" forKey:@"flow"];
+    [scope setExtraValue:@{@"itemCount": @3} forKey:@"cart"];
+    SentryUser *user = [[SentryUser alloc] initWithUserId:@"user-42"];
+    user.email = @"user@example.com";
+    [scope setUser:user];
+}];
+
+[SentrySDK captureError:someError];
+```
+
+</CodeGroup>
+
+## dSYM symbolication
+
+Crash stack traces are recorded as memory addresses. To see human-readable function names and line numbers in the Sentry UI, you must upload dSYM files for each build.
+
+<Steps>
+  <Step title="Enable dSYM generation">
+    In Xcode, set **Build Settings → Debug Information Format** to `DWARF with dSYM File` for all configurations, including Release.
+  </Step>
+  <Step title="Upload dSYMs to Sentry">
+    Use `sentry-cli` to upload the dSYM files after each build:
+
+    ```bash
+    sentry-cli debug-files upload --org ___ORG_SLUG___ --project ___PROJECT_SLUG___ /path/to/dSYMs
+    ```
+
+    You can also configure this as an Xcode build phase using the `sentry-wizard` setup tool, which injects the upload step automatically.
+  </Step>
+</Steps>
+
+<Tip>
+Bitcode builds require you to download the dSYMs from App Store Connect after Apple processes them, then upload those to Sentry — not the locally generated ones.
+</Tip>

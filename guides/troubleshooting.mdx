@@ -1,0 +1,254 @@
+---
+title: "Troubleshooting"
+description: "Solutions to common problems when integrating the Sentry Cocoa SDK."
+keywords: ["troubleshooting", "debug", "dsn", "dsym", "symbolication", "crash", "performance", "spm", "cocoapods"]
+---
+
+## Enable debug logging first
+
+Before investigating any issue, enable SDK debug logging. This outputs the SDK's internal state, network requests, and errors to the console:
+
+```swift
+SentrySDK.start { options in
+    options.dsn = "https://examplePublicKey@o0.ingest.sentry.io/0"
+    options.debug = true
+    options.diagnosticLevel = .debug // .error | .warning | .info | .debug
+}
+```
+
+<Note>
+Set `debug = true` only in development builds. Remove it or gate it behind a `#if DEBUG` check before releasing to production.
+</Note>
+
+## Local debugging with Spotlight
+
+[Spotlight](https://spotlightjs.com) is a local Sentry developer tool that captures SDK events in your browser without sending them to Sentry's servers. Enable it during development:
+
+```swift
+SentrySDK.start { options in
+    options.dsn = "https://examplePublicKey@o0.ingest.sentry.io/0"
+    options.enableSpotlight = true
+    // Optionally configure the Spotlight server URL (default: http://localhost:8969/stream)
+    // options.spotlightUrl = "http://localhost:8969/stream"
+}
+```
+
+Run Spotlight with `npx @spotlightjs/spotlight` in a terminal, then trigger events in your app.
+
+---
+
+## FAQ
+
+<AccordionGroup>
+
+<Accordion title="No events appear in Sentry">
+
+Work through these checks in order:
+
+1. **Verify your DSN.** Copy the DSN directly from your project's Settings → Client Keys in Sentry. A malformed or wrong-project DSN silently discards all events.
+
+2. **Enable debug logging.** With `options.debug = true`, the SDK logs each envelope it attempts to send. Look for lines containing `Sending envelope` or any error from the transport layer.
+
+3. **Check network connectivity.** The SDK connects to `sentry.io` (or your self-hosted Sentry domain). Verify that the device or simulator can reach the host. Proxies, VPN configurations, and App Transport Security restrictions can block requests.
+
+4. **Check `beforeSend`.** If you have a `beforeSend` callback, ensure it is not returning `nil` for all events:
+
+   ```swift
+   options.beforeSend = { event in
+       // Returning nil drops the event
+       return event
+   }
+   ```
+
+5. **Flush before the process exits.** In tests or command-line tools, the SDK may not have time to send events before the process ends. Call `SentrySDK.flush(timeout: 10)` at the end of the run.
+
+</Accordion>
+
+<Accordion title="Crashes are not symbolicated">
+
+Sentry requires dSYM files to symbolicate Apple platform crashes. Without dSYMs, stack frames show memory addresses instead of function names and line numbers.
+
+**Upload dSYMs to Sentry:**
+
+<Steps>
+  <Step title="Locate your dSYM files">
+    dSYMs are produced during Archive builds. In Xcode, open Window → Organizer, select your archive, and click Show in Finder. Right-click the `.xcarchive` and select Show Package Contents. dSYMs are in `dSYMs/`.
+  </Step>
+  <Step title="Install sentry-cli">
+    ```bash
+    brew install getsentry/tools/sentry-cli
+    ```
+  </Step>
+  <Step title="Upload with sentry-cli">
+    ```bash
+    sentry-cli debug-files upload --org YOUR_ORG --project YOUR_PROJECT /path/to/dSYMs/
+    ```
+  </Step>
+</Steps>
+
+**Automate uploads in CI:**
+
+Add a Run Script phase to your Xcode target (after the build phase):
+
+```bash
+sentry-cli debug-files upload \
+  --org "$SENTRY_ORG" \
+  --project "$SENTRY_PROJECT" \
+  "$DWARF_DSYM_FOLDER_PATH"
+```
+
+**Verify dSYM association:**
+
+In Sentry, navigate to Project Settings → Debug Files and confirm your dSYM appears with a green checkmark. The UUID in the dSYM must match the UUID in the crash report.
+
+</Accordion>
+
+<Accordion title="Too many events, hitting quota limits">
+
+**Reduce error event volume:**
+
+```swift
+options.sampleRate = 0.25 // Send 25% of error events
+```
+
+**Filter events before sending:**
+
+Use `beforeSend` to drop events that are not actionable:
+
+```swift
+options.beforeSend = { event in
+    // Drop events from known bot user agents
+    if event.user?.username == "health-check-bot" {
+        return nil
+    }
+    return event
+}
+```
+
+**Reduce transaction volume:**
+
+```swift
+options.tracesSampleRate = 0.1 // Sample 10% of transactions
+```
+
+Or use a sampler for finer control:
+
+```swift
+options.tracesSampler = { context in
+    if context.transactionContext.name == "GET /health" {
+        return 0.0 // Drop health check transactions entirely
+    }
+    return 0.2
+}
+```
+
+</Accordion>
+
+<Accordion title="Crashes not reported when debugger is attached">
+
+This is expected behavior. The Sentry crash reporter installs signal and Mach exception handlers, but the debugger (LLDB) intercepts these signals first. The SDK automatically detects a debugger and disables crash reporting to avoid interference.
+
+To test crash reporting:
+
+1. **Run without the debugger.** In Xcode, use Product → Run without building (⌃⌘R) after you have already built, or launch the app directly from the home screen.
+2. **Use a device or simulator.** TestFlight builds on real devices give the most accurate crash behavior.
+3. **Check `SentrySDK.lastRunStatus`.** After a crash and relaunch, `SentrySDK.lastRunStatus` returns `.didCrash` to indicate the previous run ended in a crash.
+
+</Accordion>
+
+<Accordion title="Performance overhead concerns">
+
+The SDK is designed to have minimal impact on production performance, but profiling, session replay, and high sample rates add overhead.
+
+**Profiling is disabled by default** — use `configureProfiling` with a `sessionSampleRate` of 0 to ensure it is off:
+
+```swift
+// Profiling is disabled by default — only active when configureProfiling is set
+// To explicitly enable for 10% of sessions:
+options.configureProfiling = { profiling in
+    profiling.sessionSampleRate = 0.1
+    profiling.lifecycle = .trace
+}
+```
+
+**Session replay:**
+
+Session replay captures the screen at a configurable rate. Reduce or disable it:
+
+```swift
+options.sessionReplay.sessionSampleRate = 0.0 // Disabled
+options.sessionReplay.onErrorSampleRate = 0.1 // Only on errors
+```
+
+**Disable features you do not use:**
+
+```swift
+options.enableAutoPerformanceTracing = false  // No automatic transactions
+options.enableNetworkTracking = false         // No network spans
+options.enableFileIOTracing = false           // No file I/O spans
+options.enableCoreDataTracing = false         // No Core Data spans
+```
+
+</Accordion>
+
+<Accordion title="SPM vs CocoaPods: which should I use?">
+
+**Use Swift Package Manager.** CocoaPods support for the Sentry Cocoa SDK is deprecated and will not receive new features. SPM is the recommended and actively maintained distribution format.
+
+To migrate from CocoaPods to SPM:
+
+<Steps>
+  <Step title="Remove the CocoaPods integration">
+    ```bash
+    pod deintegrate
+    ```
+    Remove the `Sentry` pod from your `Podfile` and run `pod install` to confirm it is gone.
+  </Step>
+  <Step title="Add the SPM package in Xcode">
+    In Xcode, go to File → Add Package Dependencies and enter:
+    ```
+    https://github.com/getsentry/sentry-cocoa
+    ```
+    Select the `Sentry` product (or `SentrySwiftUI` if you use the SwiftUI integration).
+  </Step>
+  <Step title="Update import statements">
+    CocoaPods and SPM both use `import Sentry`, so your Swift source files typically require no changes.
+  </Step>
+</Steps>
+
+</Accordion>
+
+<Accordion title="Thread sanitizer disables profiling">
+
+The Sentry profiler is automatically disabled when the thread sanitizer (TSan) is attached. This prevents false positives from profiler-internal thread operations that TSan would flag.
+
+If you need to profile while investigating thread safety issues, disable TSan temporarily in your scheme settings (Product → Scheme → Edit Scheme → Diagnostics → Thread Sanitizer).
+
+</Accordion>
+
+<Accordion title="SDK does not initialize in extensions (Widgets, App Clips, Share Extensions)">
+
+Sentry Cocoa automatically disables certain features in extension targets:
+
+- **App hang tracking** is disabled in Widgets, Live Activities, Action Extensions, Intent Extensions, and Share Extensions to prevent false positives from extension execution model differences.
+- **Automatic session tracking** is disabled in system extensions.
+
+You can still call `SentrySDK.start` in an extension to capture errors and breadcrumbs. The disabled features reflect the different execution characteristics of extension processes.
+
+</Accordion>
+
+<Accordion title="enableTimeToFullDisplayTracing has no effect">
+
+Time-to-full-display tracing only works on **iOS and tvOS**. It is not available on macOS, watchOS, or visionOS.
+
+Also confirm that:
+
+1. `options.enableTimeToFullDisplayTracing = true` is set before calling `SentrySDK.start`.
+2. You call `SentrySDK.reportFullyDisplayed()` after your async content finishes loading.
+3. The view is wrapped in `SentryTracedView` with `waitForFullDisplay: true` (or the SDK option is enabled globally).
+
+If `reportFullyDisplayed()` is never called, the SDK times out after a default interval and closes the transaction.
+
+</Accordion>
+
+</AccordionGroup>

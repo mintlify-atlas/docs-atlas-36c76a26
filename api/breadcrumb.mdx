@@ -1,0 +1,178 @@
+---
+title: "SentryBreadcrumb"
+description: "A single breadcrumb that records an event leading up to an error. Breadcrumbs are attached to events to provide context about what happened before the error occurred."
+---
+
+`SentryBreadcrumb` (Swift: `Breadcrumb`) is a timestamped record of something that happened in your app — a navigation event, a network request, a user action, or a log message. The SDK automatically adds breadcrumbs for many common operations. You can also add them manually.
+
+## Adding a breadcrumb manually
+
+<CodeGroup>
+
+```swift Swift
+let crumb = Breadcrumb()
+crumb.message = "User tapped checkout button"
+crumb.category = "ui.click"
+crumb.level = .info
+SentrySDK.addBreadcrumb(crumb)
+```
+
+```objc Objective-C
+SentryBreadcrumb *crumb = [[SentryBreadcrumb alloc] init];
+crumb.message = @"User tapped checkout button";
+crumb.category = @"ui.click";
+crumb.level = kSentryLevelInfo;
+[SentrySDK addBreadcrumb:crumb];
+```
+
+</CodeGroup>
+
+## Initializers
+
+<ResponseField name="init()" type="Breadcrumb">
+  Creates a breadcrumb with default values. Sets `timestamp` to the current time.
+</ResponseField>
+
+<ResponseField name="init(level:category:)" type="Breadcrumb">
+  Creates a breadcrumb with an explicit `SentryLevel` and `category`.
+
+  ```swift
+  let crumb = Breadcrumb(level: .warning, category: "network")
+  ```
+</ResponseField>
+
+<Note>
+  `Breadcrumb` does not support `+new` / `Breadcrumb.new()`. Always use `init()` or `init(level:category:)`.
+</Note>
+
+## Properties
+
+<ResponseField name="level" type="SentryLevel" required>
+  Severity of the breadcrumb. Controls the colour indicator in the Sentry UI. See the [SentryLevel table](/api/event#sentrylevel-enum).
+</ResponseField>
+
+<ResponseField name="category" type="String" required>
+  Dot-separated category string that identifies the source of the breadcrumb (e.g. `"ui.click"`, `"http"`, `"db.query"`). Used for filtering in the Sentry UI.
+</ResponseField>
+
+<ResponseField name="timestamp" type="Date">
+  When the breadcrumb occurred. Defaults to the current time when not set explicitly.
+</ResponseField>
+
+<ResponseField name="type" type="String">
+  Breadcrumb type used to select the icon displayed in the Sentry UI. Common values:
+
+  | Value          | Description                              |
+  |----------------|------------------------------------------|
+  | `"navigation"` | Screen or route transition               |
+  | `"http"`       | Outbound HTTP request                    |
+  | `"ui"`         | User interaction (tap, swipe, input)     |
+  | `"error"`      | A caught error or warning                |
+  | `"info"`       | Generic informational message            |
+
+  If `type` is `nil`, Sentry treats the breadcrumb as a generic `"default"` type.
+</ResponseField>
+
+<ResponseField name="message" type="String">
+  Human-readable description of what happened (e.g. `"GET /api/v1/orders → 200"`).
+</ResponseField>
+
+<ResponseField name="data" type="[String: Any]">
+  Arbitrary key-value payload providing additional context. Values must be JSON-serialisable.
+
+  ```swift
+  crumb.data = [
+      "url": "https://api.example.com/orders",
+      "status_code": 404
+  ]
+  ```
+</ResponseField>
+
+<ResponseField name="origin" type="String">
+  Identifies the source SDK layer that created the breadcrumb. Used by hybrid SDKs (React Native, Flutter) to distinguish native from cross-platform breadcrumbs. You do not need to set this in typical usage.
+</ResponseField>
+
+## Configuring automatic breadcrumbs
+
+The SDK automatically records breadcrumbs for network requests, navigation events, and system notifications. You can tune this behaviour in your SDK options:
+
+<CodeGroup>
+
+```swift Swift
+SentrySDK.start { options in
+    options.maxBreadcrumbs = 100       // default: 100, max per event
+    options.enableAutoBreadcrumbTracking = true
+    options.enableNetworkBreadcrumbs = true
+}
+```
+
+```objc Objective-C
+[SentrySDK startWithConfigureOptions:^(SentryOptions *options) {
+    options.maxBreadcrumbs = 100;
+    options.enableAutoBreadcrumbTracking = YES;
+    options.enableNetworkBreadcrumbs = YES;
+}];
+```
+
+</CodeGroup>
+
+<Warning>
+  When the buffer is full, the oldest breadcrumbs are dropped to make room for new ones. The default limit is **100 breadcrumbs** per event (`maxBreadcrumbs`). Increase this value if you need a longer trail, keeping in mind the impact on event payload size.
+</Warning>
+
+## Filtering breadcrumbs with beforeBreadcrumb
+
+Use `beforeBreadcrumb` in your SDK options to inspect, modify, or drop individual breadcrumbs before they are stored:
+
+<CodeGroup>
+
+```swift Swift
+options.beforeBreadcrumb = { crumb in
+    // Drop health-check requests from the breadcrumb trail
+    if crumb.category == "http",
+       let url = crumb.data?["url"] as? String,
+       url.contains("/health") {
+        return nil
+    }
+    return crumb
+}
+```
+
+```objc Objective-C
+options.beforeBreadcrumb = ^SentryBreadcrumb * _Nullable(SentryBreadcrumb * _Nonnull crumb) {
+    if ([crumb.category isEqualToString:@"http"]) {
+        NSString *url = crumb.data[@"url"];
+        if ([url containsString:@"/health"]) {
+            return nil;
+        }
+    }
+    return crumb;
+};
+```
+
+</CodeGroup>
+
+## Recording navigation breadcrumbs
+
+<CodeGroup>
+
+```swift Swift
+let crumb = Breadcrumb()
+crumb.type = "navigation"
+crumb.category = "navigation"
+crumb.data = [
+    "from": "/home",
+    "to": "/checkout"
+]
+SentrySDK.addBreadcrumb(crumb)
+```
+
+```objc Objective-C
+SentryBreadcrumb *crumb = [[SentryBreadcrumb alloc] init];
+crumb.type = @"navigation";
+crumb.category = @"navigation";
+crumb.data = @{@"from": @"/home", @"to": @"/checkout"};
+[SentrySDK addBreadcrumb:crumb];
+```
+
+</CodeGroup>

@@ -1,0 +1,168 @@
+---
+title: "SwiftUI integration"
+description: "Measure SwiftUI view render performance and send results as transactions to Sentry."
+keywords: ["swiftui", "performance", "tracing", "transactions", "spans"]
+---
+
+The `SentrySwiftUI` module wraps SwiftUI views to create performance transactions automatically. Each wrapped view becomes a root transaction with child spans for nested views, giving you detailed insight into view render times.
+
+<Note>
+As of SDK version 9.4.1, all SwiftUI APIs (`SentryTracedView`, `sentryTrace()`, `sentryReplayMask()`, `sentryReplayUnmask()`) are available directly in the main `Sentry` module. The separate `SentrySwiftUI` module still works via a re-export but is deprecated and will be removed in the next major version. Replace `import SentrySwiftUI` with `import Sentry`.
+</Note>
+
+## Platform availability
+
+`SentryTracedView` requires SwiftUI and is available on:
+
+- iOS 15.0+
+- macOS 10.15+
+- tvOS 15.0+
+- visionOS 1.0+
+- watchOS 8.0+
+
+Time-to-initial-display and time-to-full-display tracking are available on **iOS and tvOS only**.
+
+## Installation
+
+The `SentrySwiftUI` SPM product is included in the main Sentry package. Add the `Sentry` package to your project and select the `SentrySwiftUI` product in Xcode, or declare it in `Package.swift`:
+
+```swift Package.swift
+dependencies: [
+    .package(url: "https://github.com/getsentry/sentry-cocoa", from: "9.0.0")
+],
+targets: [
+    .target(
+        name: "MyApp",
+        dependencies: [
+            .product(name: "SentrySwiftUI", package: "Sentry")
+        ]
+    )
+]
+```
+
+<Note>
+The `SentrySwiftUI` product automatically includes both the `Sentry` and `SentrySwiftUI` targets, so you do not need to add them separately.
+</Note>
+
+## Wrapping views with `SentryTracedView`
+
+Wrap any SwiftUI view with `SentryTracedView` to create a performance transaction for that view's render cycle. The transaction spans from the first call to `body` until `onAppear` fires.
+
+```swift
+import Sentry
+
+SentryTracedView("MyView") {
+    MyView()
+}
+```
+
+If you omit the name parameter, the SDK derives the transaction name from the wrapped view's type:
+
+```swift
+import Sentry
+
+SentryTracedView {
+    MyView() // Transaction name: "MyView"
+}
+```
+
+### View modifier syntax
+
+Use the `.sentryTrace(_:)` view modifier as an alternative to the wrapper:
+
+```swift
+import Sentry
+
+struct ContentView: View {
+    var body: some View {
+        VStack {
+            MyView()
+        }
+        .sentryTrace("ContentView")
+    }
+}
+```
+
+## Nested views and child spans
+
+Nested `SentryTracedView` instances create child spans within the parent transaction. This lets you pinpoint which sub-view is responsible for slow renders.
+
+```swift
+import Sentry
+
+SentryTracedView("CheckoutScreen") {
+    VStack {
+        SentryTracedView("ProductList") {
+            ProductListView()
+        }
+        SentryTracedView("OrderSummary") {
+            OrderSummaryView()
+        }
+    }
+}
+```
+
+The resulting trace has the structure:
+
+```
+CheckoutScreen (transaction)
+├── CheckoutScreen - body (span)
+├── ProductList (span)
+└── OrderSummary (span)
+```
+
+## Time-to-initial-display and time-to-full-display
+
+On iOS and tvOS, `SentryTracedView` integrates with the SDK's time-to-display tracking. By default, the transaction finishes when the view calls `onAppear`.
+
+For views that depend on asynchronous data loading, use `waitForFullDisplay` to hold the transaction open until you explicitly report that the view is fully populated:
+
+```swift
+import Sentry
+
+SentryTracedView("FeedScreen", waitForFullDisplay: true) {
+    FeedView()
+        .task {
+            await loadFeed()
+            SentrySDK.reportFullyDisplayed()
+        }
+}
+```
+
+Setting `waitForFullDisplay: nil` (the default) defers to the `enableTimeToFullDisplayTracing` option you set during `SentrySDK.start`.
+
+## How it interacts with the main SDK
+
+`SentryTracedView` uses `SentryPerformanceTracker` internally:
+
+- If no active span exists when the view renders, the SDK creates a **root transaction** with operation `ui.load`.
+- If an active span already exists (for example, the view renders inside a navigation push that started a transaction), the SDK creates a **child span** instead.
+- The transaction or span is pushed onto the active span stack during `body` evaluation and popped when `body` returns.
+- On `onAppear`, the root transaction is scheduled to finish at the end of the current run-loop iteration so that all sibling view `body` calls complete first.
+
+The trace origin is set to `auto.ui.swift_ui`, which Sentry uses to distinguish automatically-instrumented spans from manually-created ones.
+
+## Full example
+
+```swift
+import Sentry
+import SwiftUI
+
+@main
+struct MyApp: App {
+    init() {
+        SentrySDK.start { options in
+            options.dsn = "https://examplePublicKey@o0.ingest.sentry.io/0"
+            options.tracesSampleRate = 1.0
+        }
+    }
+
+    var body: some Scene {
+        WindowGroup {
+            SentryTracedView("RootView") {
+                ContentView()
+            }
+        }
+    }
+}
+```

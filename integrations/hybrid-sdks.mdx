@@ -1,0 +1,172 @@
+---
+title: "Hybrid SDK integration"
+description: "How Sentry Cocoa serves as the native layer for React Native, Flutter, Unity, and .NET hybrid SDKs."
+keywords: ["hybrid sdk", "react native", "flutter", "unity", "dotnet", "xamarin", "maui", "PrivateSentrySDKOnly", "SPI"]
+---
+
+The Sentry Cocoa SDK is the native layer that underlies several cross-platform Sentry SDKs:
+
+<CardGroup cols={2}>
+  <Card title="sentry-react-native" icon="react" href="https://github.com/getsentry/sentry-react-native">
+    React Native SDK — iOS and tvOS native layer.
+  </Card>
+  <Card title="sentry-dart" icon="code" href="https://github.com/getsentry/sentry-dart">
+    Flutter SDK — iOS, macOS, and tvOS native layer.
+  </Card>
+  <Card title="sentry-unity" icon="box" href="https://github.com/getsentry/sentry-unity">
+    Unity SDK — iOS, macOS, tvOS, and visionOS native layer.
+  </Card>
+  <Card title="sentry-dotnet" icon="hash" href="https://github.com/getsentry/sentry-dotnet">
+    .NET SDK (Xamarin, MAUI) — iOS and macOS native layer.
+  </Card>
+</CardGroup>
+
+These SDKs embed Sentry Cocoa to gain crash reporting, performance tracing, and platform context on Apple platforms. They initialize the Cocoa SDK internally and bridge their own events into it.
+
+## `PrivateSentrySDKOnly`
+
+`PrivateSentrySDKOnly` is an Objective-C SPI class that exposes functionality required by hybrid SDKs but not intended for general application use.
+
+<Warning>
+`PrivateSentrySDKOnly` is **unstable API**. Methods may be renamed, changed, or removed without notice between any SDK versions. Do not use this class in application code. If you believe you need one of these methods in your own app, [open an issue](https://github.com/getsentry/sentry-cocoa/issues) to discuss adding a stable public API instead.
+</Warning>
+
+### Accessing the SPI from Objective-C
+
+Import the private header from your hybrid SDK's Objective-C or Objective-C++ bridging code:
+
+```objc
+#import <Sentry/PrivateSentrySDKOnly.h>
+```
+
+### Accessing the SPI from Swift
+
+Swift consumers use the `@_spi(Private)` attribute. This is an unstable Swift feature that must be explicitly opted into at the import site:
+
+```swift
+@_spi(Private) import Sentry
+```
+
+Only code that imports with `@_spi(Private)` can see SPI-annotated declarations. Application code that imports `Sentry` normally will not see these symbols, preventing accidental use.
+
+## Key SPI capabilities
+
+### Envelope bridging
+
+Hybrid SDKs construct Sentry envelopes on the cross-platform layer and hand them off to the Cocoa SDK for transport, rate limiting, and disk persistence.
+
+```objc
+// Store an envelope to disk without sending immediately
+[PrivateSentrySDKOnly storeEnvelope:envelope];
+
+// Capture and send an envelope through the normal transport pipeline
+[PrivateSentrySDKOnly captureEnvelope:envelope];
+
+// Construct a SentryEnvelope from raw NSData (used by Flutter)
+SentryEnvelope *envelope = [PrivateSentrySDKOnly envelopeWithData:data];
+```
+
+### SDK identity override
+
+Cross-platform SDKs override the SDK name and version so events are attributed to the higher-level SDK in the Sentry UI, not to the underlying Cocoa SDK:
+
+```objc
+[PrivateSentrySDKOnly setSdkName:@"sentry.cocoa.react-native"
+                andVersionString:@"5.22.0"];
+
+// Attach the wrapping SDK as a package
+[PrivateSentrySDKOnly addSdkPackage:@"npm:@sentry/react-native"
+                            version:@"5.22.0"];
+```
+
+### App start measurement
+
+Hybrid SDKs typically initialize the Cocoa SDK after some of the app start lifecycle has already elapsed. The `appStartMeasurementHybridSDKMode` flag adjusts the app start measurement accordingly:
+
+```objc
+PrivateSentrySDKOnly.appStartMeasurementHybridSDKMode = YES;
+
+// Register a callback to receive the app start measurement when available
+PrivateSentrySDKOnly.onAppStartMeasurementAvailable = ^(SentryAppStartMeasurement *measurement) {
+    // Attach the measurement to the hybrid SDK's first transaction
+};
+```
+
+### Trace context synchronization
+
+Set the current trace context from a hybrid SDK span to keep distributed traces coherent across the JS/Dart/C# and native boundaries:
+
+```objc
+[PrivateSentrySDKOnly setTrace:traceId spanId:spanId];
+```
+
+### Profiling (iOS/macOS)
+
+When profiling support is compiled in, hybrid SDKs can drive profiler lifecycle separately:
+
+```objc
+uint64_t startTime = [PrivateSentrySDKOnly startProfilerForTrace:traceId];
+
+// ... transaction executes ...
+
+NSDictionary *profileData = [PrivateSentrySDKOnly
+    collectProfileBetween:startTime
+                      and:endTime
+                 forTrace:traceId];
+
+// Or discard without collecting
+[PrivateSentrySDKOnly discardProfilerForTrace:traceId];
+```
+
+### Frame tracking (UIKit)
+
+Enable frame tracking for hybrid SDKs even when standard options wouldn't enable it:
+
+```objc
+PrivateSentrySDKOnly.framesTrackingMeasurementHybridSDKMode = YES;
+
+BOOL isRunning = PrivateSentrySDKOnly.isFramesTrackingRunning;
+SentryScreenFrames *frames = PrivateSentrySDKOnly.currentScreenFrames;
+```
+
+### Session replay
+
+Hybrid SDKs can supply custom screenshot and breadcrumb converter implementations for session replay:
+
+```objc
+[PrivateSentrySDKOnly
+    configureSessionReplayWith:myBreadcrumbConverter
+            screenshotProvider:myScreenshotProvider];
+```
+
+### Log output interception
+
+Hybrid SDKs can forward Cocoa SDK log messages to their own consoles:
+
+```objc
+[PrivateSentrySDKOnly setLogOutput:^(NSString *message) {
+    // Forward to JS/Dart/C# console
+    myHybridLogger(message);
+}];
+```
+
+## Scope synchronization
+
+Hybrid SDKs that manage their own scope must sync tag, user, and breadcrumb data down to the Cocoa layer so that native crash reports include the correct context. Use the standard public `SentrySDK.configureScope` API for this:
+
+```swift
+SentrySDK.configureScope { scope in
+    scope.setTag(value: "production", key: "environment")
+    scope.setUser(user)
+}
+```
+
+Because the crash reporter reads scope data from the Cocoa layer at crash time, scope must be written through the Cocoa API even if the hybrid SDK maintains its own parallel scope object.
+
+## Crash reporting overlap
+
+When a hybrid SDK and the Cocoa SDK both run crash handlers, they must be configured carefully to avoid double-reporting:
+
+- The Cocoa SDK installs its crash handler during `SentrySDK.start`. Hybrid SDKs that ship their own crash layer (for example, a C# exception handler) must coordinate with the Cocoa layer rather than replacing it.
+- Do not call `SentrySDK.start` more than once. Hybrid SDKs initialize the Cocoa SDK once as part of their own initialization and expose configuration through their own options type.
+- Use `PrivateSentrySDKOnly.appStartMeasurementHybridSDKMode = YES` when the hybrid SDK initializes Cocoa late in the launch sequence.

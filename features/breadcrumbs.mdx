@@ -1,0 +1,236 @@
+---
+title: "Breadcrumbs"
+description: "Capture a trail of events leading up to an error — automatically from app lifecycle, network, and UI events, or manually from your own code."
+keywords: ["breadcrumbs", "trail", "events", "lifecycle", "navigation", "beforeBreadcrumb"]
+---
+
+Breadcrumbs are timestamped entries that record what happened in your application before an event. When a crash or error occurs, Sentry attaches all breadcrumbs collected since the last flush, giving you context for what the user experienced.
+
+## Automatic breadcrumbs
+
+Set `enableAutoBreadcrumbTracking = true` (the default) to let the SDK collect breadcrumbs automatically:
+
+<CodeGroup>
+
+```swift Swift
+import Sentry
+
+SentrySDK.start { options in
+    options.dsn = "___DSN___"
+    options.enableAutoBreadcrumbTracking = true // default
+}
+```
+
+```objc Objective-C
+@import Sentry;
+
+[SentrySDK startWithConfigureOptions:^(SentryOptions *options) {
+    options.dsn = @"___DSN___";
+    options.enableAutoBreadcrumbTracking = YES;
+}];
+```
+
+</CodeGroup>
+
+### What is captured automatically
+
+<AccordionGroup>
+  <Accordion title="App lifecycle (iOS / tvOS / visionOS / macOS)">
+    The SDK subscribes to `UIApplication` (or `NSApplication` on macOS) notifications and records state transitions:
+
+    | Notification | Breadcrumb data |
+    |---|---|
+    | `willEnterForegroundNotification` | `state: foreground` |
+    | `didBecomeActiveNotification` | `state: active` |
+    | `willResignActiveNotification` | `state: inactive` |
+    | `didEnterBackgroundNotification` | `state: background` |
+
+    All entries use `category: "app.lifecycle"` and `type: "navigation"`.
+  </Accordion>
+  <Accordion title="Network connectivity changes">
+    When the device's network reachability changes, the SDK adds a breadcrumb with `category: "device.connectivity"` and `type: "connectivity"`, including the new connectivity type string (e.g. `"wifi"`, `"wwan"`, `"none"`).
+  </Accordion>
+  <Accordion title="Navigation (iOS / tvOS / visionOS)">
+    Swizzling `UIViewController.viewDidAppear` records each screen transition with `category: "ui.lifecycle"` and `type: "navigation"`, including the view controller class name, title, and whether it is being presented modally.
+  </Accordion>
+  <Accordion title="User interactions (iOS / tvOS / visionOS)">
+    Swizzling `UIControl.sendAction:to:forEvent:` records tap events with `category: "touch"` and `type: "user"`. Text field editing changes are excluded to avoid flooding breadcrumbs with every keystroke.
+  </Accordion>
+  <Accordion title="System events (iOS)">
+    `SentrySystemEventBreadcrumbs` observes:
+
+    - **Battery level/state changes** — `category: "device.event"`, `type: "system"`, `action: "BATTERY_STATE_CHANGE"`
+    - **Device orientation changes** — `category: "device.orientation"`, `type: "navigation"`, with `position: portrait/landscape`
+    - **Keyboard show/hide** — `category: "device.event"`, `type: "system"`
+    - **Low memory warning** — `category: "device.event"`, `type: "system"`, `action: "LOW_MEMORY"`
+    - **Screenshot taken** — `category: "device.event"`, `type: "system"`
+    - **Timezone change** — `category: "device.event"`, `type: "system"`, `action: "TIMEZONE_CHANGE"`
+    - **Significant time change** — `category: "device.event"`, `type: "system"`, `action: "SIGNIFICANT_TIME_CHANGE"`
+  </Accordion>
+  <Accordion title="Network request breadcrumbs">
+    When `enableNetworkBreadcrumbs = true` (the default), the SDK records HTTP request breadcrumbs for each `URLSession` task. To enable or disable this independently from performance network tracking, use `enableNetworkBreadcrumbs` rather than `enableNetworkTracking`.
+  </Accordion>
+</AccordionGroup>
+
+## Breadcrumb limit
+
+Use `maxBreadcrumbs` to control how many breadcrumbs the SDK retains in memory. When the buffer is full, the oldest breadcrumb is dropped to make room for the newest one.
+
+<CodeGroup>
+
+```swift Swift
+options.maxBreadcrumbs = 100 // default
+```
+
+```objc Objective-C
+options.maxBreadcrumbs = 100;
+```
+
+</CodeGroup>
+
+## Manual breadcrumbs
+
+Add your own breadcrumbs to record application-specific events that automatic tracking does not cover.
+
+### Via `SentrySDK.addBreadcrumb`
+
+<CodeGroup>
+
+```swift Swift
+let breadcrumb = Breadcrumb(level: .info, category: "auth")
+breadcrumb.type = "user"
+breadcrumb.message = "User signed in"
+breadcrumb.data = ["method": "oauth", "provider": "google"]
+
+SentrySDK.addBreadcrumb(breadcrumb)
+```
+
+```objc Objective-C
+SentryBreadcrumb *breadcrumb = [[SentryBreadcrumb alloc] initWithLevel:kSentryLevelInfo
+                                                              category:@"auth"];
+breadcrumb.type = @"user";
+breadcrumb.message = @"User signed in";
+breadcrumb.data = @{@"method": @"oauth", @"provider": @"google"};
+
+[SentrySDK addBreadcrumb:breadcrumb];
+```
+
+</CodeGroup>
+
+### Via scope
+
+You can also add breadcrumbs through the scope, which is useful when you already have a scope reference:
+
+<CodeGroup>
+
+```swift Swift
+SentrySDK.configureScope { scope in
+    let breadcrumb = Breadcrumb(level: .warning, category: "navigation")
+    breadcrumb.type = "navigation"
+    breadcrumb.message = "Navigated to checkout"
+    breadcrumb.data = ["from": "cart", "to": "payment"]
+    scope.addBreadcrumb(breadcrumb)
+}
+```
+
+```objc Objective-C
+[SentrySDK configureScope:^(SentryScope *scope) {
+    SentryBreadcrumb *breadcrumb = [[SentryBreadcrumb alloc] initWithLevel:kSentryLevelWarning
+                                                                  category:@"navigation"];
+    breadcrumb.type = @"navigation";
+    breadcrumb.message = @"Navigated to checkout";
+    breadcrumb.data = @{@"from": @"cart", @"to": @"payment"};
+    [scope addBreadcrumb:breadcrumb];
+}];
+```
+
+</CodeGroup>
+
+## `SentryBreadcrumb` properties
+
+| Property | Type | Description |
+|---|---|---|
+| `level` | `SentryLevel` | Severity: `.debug`, `.info`, `.warning`, `.error`, `.fatal` |
+| `category` | `String` | Dot-separated category string, e.g. `"app.lifecycle"`, `"auth"`, `"navigation"` |
+| `type` | `String?` | Broad event type. Common values: `"http"`, `"navigation"`, `"user"`, `"system"`, `"debug"`, `"connectivity"` |
+| `message` | `String?` | Human-readable description of the event |
+| `data` | `[String: Any]?` | Arbitrary key-value pairs with additional context |
+| `timestamp` | `Date?` | When the event occurred. Set automatically by the SDK if not provided |
+
+## Filtering breadcrumbs with `beforeBreadcrumb`
+
+Use `beforeBreadcrumb` to inspect, modify, or drop breadcrumbs before they are stored. Return the breadcrumb to keep it (optionally modified), or return `nil` to drop it.
+
+<CodeGroup>
+
+```swift Swift
+SentrySDK.start { options in
+    options.dsn = "___DSN___"
+    options.beforeBreadcrumb = { breadcrumb in
+        // Drop breadcrumbs from health-check endpoints
+        if let url = breadcrumb.data?["url"] as? String,
+           url.contains("/health") {
+            return nil
+        }
+
+        // Redact a sensitive field
+        if breadcrumb.category == "auth",
+           var data = breadcrumb.data {
+            data.removeValue(forKey: "password")
+            breadcrumb.data = data
+        }
+
+        return breadcrumb
+    }
+}
+```
+
+```objc Objective-C
+[SentrySDK startWithConfigureOptions:^(SentryOptions *options) {
+    options.dsn = @"___DSN___";
+    options.beforeBreadcrumb = ^SentryBreadcrumb * _Nullable(SentryBreadcrumb *breadcrumb) {
+        // Drop health-check breadcrumbs
+        NSString *url = breadcrumb.data[@"url"];
+        if ([url containsString:@"/health"]) {
+            return nil;
+        }
+        return breadcrumb;
+    };
+}];
+```
+
+</CodeGroup>
+
+<Warning>
+`beforeBreadcrumb` is called on the thread that added the breadcrumb. Keep the callback fast and non-blocking to avoid performance issues.
+</Warning>
+
+## Disabling swizzling-dependent breadcrumbs
+
+Navigation and touch breadcrumbs rely on method swizzling. If you set `enableSwizzling = false`, these breadcrumbs are disabled alongside all other swizzling-based features (network tracking, UIViewController performance tracing, etc.).
+
+<CodeGroup>
+
+```swift Swift
+options.enableSwizzling = false // disables swizzle-based auto-instrumentation
+```
+
+```objc Objective-C
+options.enableSwizzling = NO;
+```
+
+</CodeGroup>
+
+To exclude specific classes from swizzling while keeping the feature enabled for everything else, use `swizzleClassNameExcludes`:
+
+<CodeGroup>
+
+```swift Swift
+options.swizzleClassNameExcludes = ["SensitiveViewController"]
+```
+
+```objc Objective-C
+options.swizzleClassNameExcludes = [NSSet setWithObject:@"SensitiveViewController"];
+```
+
+</CodeGroup>

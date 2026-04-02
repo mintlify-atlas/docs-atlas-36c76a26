@@ -1,0 +1,324 @@
+---
+title: "SentrySpan / SentrySpanProtocol"
+description: "Spans and transactions are the building blocks of Sentry performance monitoring. Use them to measure how long operations take and trace work across your app."
+---
+
+The Sentry Cocoa SDK models performance data as a tree of spans. A **transaction** is the root span — it represents a high-level operation such as loading a screen or processing a background task. **Child spans** record the individual steps that make up that operation.
+
+The `SentrySpan` protocol (ObjC: `SentrySpanProtocol`) defines the interface shared by both transactions and child spans. `SpanContext` carries the immutable identity fields.
+
+## Creating transactions and child spans
+
+<CodeGroup>
+
+```swift Swift
+// Start a root transaction
+let transaction = SentrySDK.startTransaction(name: "load-data", operation: "db")
+
+// Start a child span
+let child = transaction.startChild(operation: "db.query", description: "SELECT * FROM users")
+
+// Do work
+let users = try db.fetch(User.self)
+
+// Finish in reverse order
+child.finish()
+transaction.finish()
+```
+
+```objc Objective-C
+// Start a root transaction
+id<SentrySpan> transaction = [SentrySDK startTransactionWithName:@"load-data"
+                                                       operation:@"db"];
+
+// Start a child span
+id<SentrySpan> child = [transaction startChildWithOperation:@"db.query"
+                                                description:@"SELECT * FROM users"];
+
+// Do work
+NSArray *users = [db fetchUsers];
+
+// Finish in reverse order
+[child finish];
+[transaction finish];
+```
+
+</CodeGroup>
+
+<Tip>
+  Always finish child spans before finishing their parent. Unfinished spans are dropped when the transaction is sent.
+</Tip>
+
+## SentrySpan protocol
+
+### Properties
+
+<ResponseField name="traceId" type="SentryId" required>
+  Identifies the distributed trace this span belongs to. All spans in the same trace share the same `traceId`.
+</ResponseField>
+
+<ResponseField name="spanId" type="SentrySpanId" required>
+  Unique identifier for this span within the trace.
+</ResponseField>
+
+<ResponseField name="parentSpanId" type="SentrySpanId">
+  The `spanId` of the parent span. `nil` for root transactions.
+</ResponseField>
+
+<ResponseField name="operation" type="String" required>
+  Short code identifying the type of work being measured. Follow the `category.subcategory` convention: `"db.query"`, `"http.client"`, `"ui.load"`, `"file.read"`.
+</ResponseField>
+
+<ResponseField name="spanDescription" type="String">
+  Longer, human-readable description of what the span is doing. Should be consistent across instances of the same logical operation (e.g. `"SELECT * FROM users WHERE id = ?"` rather than including bound parameter values).
+</ResponseField>
+
+<ResponseField name="status" type="SentrySpanStatus">
+  Outcome of the span. Set automatically when you call `finish(status:)`. See [SentrySpanStatus](#sentryspanstatus-enum).
+</ResponseField>
+
+<ResponseField name="sampled" type="SentrySampleDecision">
+  Whether this trace was sampled for performance monitoring. Managed automatically based on your `tracesSampleRate` or `tracesSampler` configuration.
+</ResponseField>
+
+<ResponseField name="origin" type="String">
+  Identifies what created the span (e.g. `"auto.http.ns_url_session"` for automatic HTTP instrumentation). Set by the SDK — do not set manually.
+</ResponseField>
+
+<ResponseField name="startTimestamp" type="Date">
+  When the span started.
+</ResponseField>
+
+<ResponseField name="timestamp" type="Date">
+  When the span ended. `nil` until `finish()` is called.
+</ResponseField>
+
+<ResponseField name="isFinished" type="Bool" required>
+  `true` after `finish()` or `finish(status:)` has been called. Finished spans are immutable.
+</ResponseField>
+
+<ResponseField name="data" type="[String: Any]">
+  Read-only dictionary of arbitrary metadata attached via `setData(value:key:)`.
+</ResponseField>
+
+<ResponseField name="tags" type="[String: String]">
+  Read-only dictionary of string tags attached via `setTag(value:key:)`.
+</ResponseField>
+
+<ResponseField name="traceContext" type="SentryTraceContext">
+  Trace context object used for propagation (e.g. when sending distributed trace headers to a backend).
+</ResponseField>
+
+### Methods
+
+<ResponseField name="startChild(operation:)" type="Span">
+  Starts and returns a child span with the given operation string. The new span's `parentSpanId` is set to this span's `spanId`.
+
+  ```swift
+  let child = span.startChild(operation: "file.read")
+  ```
+</ResponseField>
+
+<ResponseField name="startChild(operation:description:)" type="Span">
+  Starts a child span with both an operation and a description.
+
+  ```swift
+  let child = span.startChild(operation: "db.query", description: "SELECT * FROM orders")
+  ```
+</ResponseField>
+
+<ResponseField name="finish()" type="Void">
+  Marks the span as finished by recording the current time as `timestamp`. For root transactions, this also enqueues the transaction for sending.
+</ResponseField>
+
+<ResponseField name="finish(status:)" type="Void">
+  Marks the span as finished with an explicit `SentrySpanStatus`.
+
+  ```swift
+  child.finish(status: .ok)
+  transaction.finish(status: .internalError)
+  ```
+</ResponseField>
+
+<ResponseField name="setData(value:key:)" type="Void">
+  Attaches arbitrary metadata to the span. Accepts any JSON-serialisable value.
+
+  ```swift
+  span.setData(value: 42, key: "result_count")
+  span.setData(value: "primary", key: "db.replica")
+  ```
+</ResponseField>
+
+<ResponseField name="removeData(key:)" type="Void">
+  Removes a previously set data value.
+</ResponseField>
+
+<ResponseField name="setTag(value:key:)" type="Void">
+  Attaches a string tag to the span. Tags are indexed in Sentry and can be used for filtering.
+
+  ```swift
+  span.setTag(value: "checkout", key: "screen")
+  ```
+</ResponseField>
+
+<ResponseField name="removeTag(key:)" type="Void">
+  Removes a previously set tag.
+</ResponseField>
+
+<ResponseField name="setMeasurement(name:value:)" type="Void">
+  Records a numeric measurement without a unit. The value is displayed as-is in Sentry with no formatting applied.
+
+  ```swift
+  transaction.setMeasurement(name: "items_loaded", value: 150)
+  ```
+</ResponseField>
+
+<ResponseField name="setMeasurement(name:value:unit:)" type="Void">
+  Records a numeric measurement with a `SentryMeasurementUnit`. Sentry uses the unit to format the value appropriately in the UI (e.g. milliseconds, bytes).
+
+  ```swift
+  transaction.setMeasurement(
+      name: "response_size",
+      value: 4096,
+      unit: SentryMeasurementUnitInformation.kibibyte
+  )
+  ```
+
+  <Note>
+    Setting a measurement with the same name multiple times on the same transaction keeps only the last value.
+  </Note>
+</ResponseField>
+
+<ResponseField name="toTraceHeader()" type="SentryTraceHeader">
+  Returns a `sentry-trace` header value for outbound requests. Use this when manually propagating trace context to a backend that is also instrumented with Sentry.
+</ResponseField>
+
+<ResponseField name="baggageHttpHeader()" type="String?">
+  Returns the W3C `baggage` HTTP header string for distributed tracing.
+</ResponseField>
+
+## SpanContext
+
+`SpanContext` (ObjC: `SentrySpanContext`) holds the immutable identity of a span. It is typically accessed via the span's own properties rather than instantiated directly.
+
+<ResponseField name="traceId" type="SentryId" required>
+  The trace this span belongs to.
+</ResponseField>
+
+<ResponseField name="spanId" type="SentrySpanId" required>
+  This span's unique identifier.
+</ResponseField>
+
+<ResponseField name="parentSpanId" type="SentrySpanId">
+  The parent span's identifier. `nil` for root spans.
+</ResponseField>
+
+<ResponseField name="operation" type="String" required>
+  The operation code (e.g. `"http.client"`).
+</ResponseField>
+
+<ResponseField name="spanDescription" type="String">
+  Human-readable description of the operation.
+</ResponseField>
+
+<ResponseField name="sampled" type="SentrySampleDecision">
+  Whether this span was included in the sampled trace.
+</ResponseField>
+
+<ResponseField name="origin" type="String">
+  What created the span context.
+</ResponseField>
+
+## SentrySpanStatus enum
+
+Set explicitly with `finish(status:)` or let the SDK set it automatically for instrumented operations.
+
+| Swift value          | ObjC constant                          | Description                                                                           |
+|----------------------|----------------------------------------|---------------------------------------------------------------------------------------|
+| `.undefined`         | `kSentrySpanStatusUndefined`           | No status assigned (default before `finish` is called)                               |
+| `.ok`                | `kSentrySpanStatusOk`                  | The operation completed successfully                                                  |
+| `.cancelled`         | `kSentrySpanStatusCancelled`           | The operation was cancelled by the caller                                             |
+| `.internalError`     | `kSentrySpanStatusInternalError`       | A serious internal error; use for unexpected failures                                 |
+| `.unknownError`      | `kSentrySpanStatusUnknownError`        | An unknown error from an API that returns insufficient error detail                   |
+| `.deadlineExceeded`  | `kSentrySpanStatusDeadlineExceeded`    | The deadline expired before the operation completed                                   |
+| `.notFound`          | `kSentrySpanStatusNotFound`            | The resource was not found (HTTP 404 equivalent)                                      |
+| `.permissionDenied`  | `kSentrySpanStatusPermissionDenied`    | The caller lacks permission to execute the operation                                  |
+| `.unauthenticated`   | `kSentrySpanStatusUnauthenticated`     | The caller has no valid authentication credentials                                    |
+| `.resourceExhausted` | `kSentrySpanStatusResourceExhausted`   | A resource limit was reached (quota, disk space, etc.)                                |
+| `.invalidArgument`   | `kSentrySpanStatusInvalidArgument`     | The client supplied an invalid argument                                               |
+| `.unimplemented`     | `kSentrySpanStatusUnimplemented`       | The operation is not implemented (HTTP 501)                                           |
+| `.unavailable`       | `kSentrySpanStatusUnavailable`         | The service is currently unavailable                                                  |
+| `.alreadyExists`     | `kSentrySpanStatusAlreadyExists`       | An entity the caller tried to create already exists                                   |
+| `.failedPrecondition`| `kSentrySpanStatusFailedPrecondition`  | The system is not in a state required for the operation; do not retry automatically   |
+| `.aborted`           | `kSentrySpanStatusAborted`             | The operation was aborted                                                             |
+| `.outOfRange`        | `kSentrySpanStatusOutOfRange`          | The operation was attempted past a valid range (e.g. seeking past end of file)        |
+| `.dataLoss`          | `kSentrySpanStatusDataLoss`            | Unrecoverable data loss or corruption                                                 |
+
+## Binding a transaction to the current scope
+
+When a transaction is bound to the scope, the SDK automatically links errors captured during its lifetime to that transaction.
+
+<CodeGroup>
+
+```swift Swift
+let transaction = SentrySDK.startTransaction(
+    name: "process-order",
+    operation: "task",
+    bindToScope: true
+)
+
+// Any SentrySDK.capture calls here are linked to the transaction
+let child = transaction.startChild(operation: "payment.charge")
+try processPayment()
+child.finish(status: .ok)
+
+transaction.finish()
+```
+
+```objc Objective-C
+id<SentrySpan> transaction = [SentrySDK startTransactionWithName:@"process-order"
+                                                       operation:@"task"
+                                                     bindToScope:YES];
+
+id<SentrySpan> child = [transaction startChildWithOperation:@"payment.charge"
+                                                description:nil];
+[self processPayment];
+[child finishWithStatus:kSentrySpanStatusOk];
+[transaction finish];
+```
+
+</CodeGroup>
+
+## Error handling within a span
+
+When an error occurs inside a span, finish the span with an appropriate status:
+
+<CodeGroup>
+
+```swift Swift
+let child = transaction.startChild(operation: "db.query", description: "fetch user by id")
+do {
+    let user = try database.fetchUser(id: userId)
+    child.setData(value: userId, key: "user.id")
+    child.finish(status: .ok)
+} catch {
+    child.finish(status: .internalError)
+    SentrySDK.capture(error: error)
+}
+```
+
+```objc Objective-C
+id<SentrySpan> child = [transaction startChildWithOperation:@"db.query"
+                                                description:@"fetch user by id"];
+NSError *error = nil;
+User *user = [database fetchUserWithId:userId error:&error];
+if (error) {
+    [child finishWithStatus:kSentrySpanStatusInternalError];
+    [SentrySDK captureError:error];
+} else {
+    [child setDataValue:userId forKey:@"user.id"];
+    [child finishWithStatus:kSentrySpanStatusOk];
+}
+```
+
+</CodeGroup>

@@ -1,97 +1,72 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
+title: "Sentry Cocoa SDK"
+description: "The official Sentry SDK for iOS, macOS, tvOS, watchOS, iPadOS, and visionOS. Catch errors, monitor performance, and understand your users."
 ---
 
-## Setting up
+The Sentry Cocoa SDK gives you full visibility into your Apple platform apps — automatic crash reporting, distributed performance tracing, session replay, and user feedback, all with a few lines of code.
 
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Installation" icon="download" href="/installation">
+    Add the SDK via Swift Package Manager, CocoaPods, or XCFramework
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Capture your first error in under five minutes
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Configuration" icon="sliders" href="/configuration/options">
+    Explore all SDK options and tune behavior for your app
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="API Reference" icon="code" href="/api/sentry-sdk">
+    Browse the full public API surface
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## What's included
 
-Everything you need to create world-class documentation.
+<CardGroup cols={2}>
+  <Card title="Crash Reporting" icon="bug" href="/features/crash-reporting">
+    Captures signals, Mach exceptions, ObjC and C++ exceptions automatically
+  </Card>
+  <Card title="Performance Monitoring" icon="gauge-high" href="/features/performance">
+    Auto-instrument HTTP, Core Data, File I/O, and UIViewController transitions
+  </Card>
+  <Card title="Session Replay" icon="film" href="/features/session-replay">
+    Record and replay user sessions to reproduce bugs visually (iOS 16+)
+  </Card>
+  <Card title="User Feedback" icon="comment" href="/features/user-feedback">
+    Built-in feedback widget and programmatic API to collect user reports
+  </Card>
+  <Card title="Profiling" icon="chart-line" href="/features/profiling">
+    Continuous and transaction-based sampling profiler for performance analysis
+  </Card>
+  <Card title="App Hang Detection" icon="pause" href="/features/app-hangs">
+    Detect and report fully- and non-fully-blocking main thread hangs
+  </Card>
+</CardGroup>
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
-  </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
-  </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
-  </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
-  </Card>
-</Columns>
+## Supported platforms
 
-## Need inspiration?
+| Platform  | Minimum version | Notes |
+|-----------|----------------|-------|
+| iOS       | 11.0           | Full support |
+| macOS     | 10.13          | Full support |
+| tvOS      | 11.0           | Full support |
+| watchOS   | 4.0            | Limited: no crash handling |
+| iPadOS    | 11.0           | Full support |
+| visionOS  | 1.0            | Full support |
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+## Get started in four steps
+
+<Steps>
+  <Step title="Install the SDK">
+    Add the Sentry package via Swift Package Manager using `https://github.com/getsentry/sentry-cocoa.git`.
+  </Step>
+  <Step title="Initialize in AppDelegate">
+    Call `SentrySDK.start` as early as possible in your app lifecycle — ideally in `application(_:didFinishLaunchingWithOptions:)`.
+  </Step>
+  <Step title="Set your DSN">
+    Find your project DSN in **Sentry → Settings → Projects → Client Keys** and pass it to `options.dsn`.
+  </Step>
+  <Step title="Verify">
+    Trigger a test crash or error and confirm the event appears in your Sentry dashboard.
+  </Step>
+</Steps>

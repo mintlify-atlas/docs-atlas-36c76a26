@@ -1,0 +1,320 @@
+---
+title: "SentryScope"
+description: "The Scope holds contextual data that is automatically attached to every event sent from that scope: user identity, tags, extras, breadcrumbs, attachments, and the active span."
+---
+
+`SentryScope` (Swift name: `Scope`) is the carrier for ambient context. When the SDK captures an event, it merges the current scope's data into the event before sending it. You can configure the global scope through `SentrySDK.configureScope(_:)`, or create a local scope to attach data to a single capture call.
+
+## How scope flows to events
+
+```
+SentrySDK.capture(error:)
+    └── SentryHub.capture(error:)
+        └── SentryClient.capture(event:scope:)
+            └── scope.applyToEvent(_:)
+                ├── event.user     ← scope.user
+                ├── event.tags     ← scope.tags (merged)
+                ├── event.extra    ← extras (merged)
+                ├── event.breadcrumbs ← scope.breadcrumbs
+                ├── event.contexts ← scope contexts (merged)
+                └── event.fingerprint ← scope.fingerprint (if set)
+```
+
+## Global scope vs. per-event scope
+
+| Approach | When to use |
+|---|---|
+| `SentrySDK.configureScope { }` | Attach data that should appear on **all** future events (e.g., authenticated user, app-wide tags). |
+| `SentrySDK.capture(error:scope:)` | Provide a fully **isolated** scope for one event; the global scope is **not** merged. |
+| `SentrySDK.capture(error:block:)` | Mutate scope for **one** call only; the global scope is still applied first. |
+
+---
+
+## Initializers
+
+```swift
+// Used internally; the SDK creates and manages the global scope for you.
+let scope = Scope()
+let scope = Scope(maxBreadcrumbs: 50)
+let scope = Scope(scope: existingScope) // copy constructor
+```
+
+---
+
+## Properties
+
+<ParamField body="span" type="(any SentrySpanProtocol)?">
+  The active transaction or span. The SDK sets this automatically when you call `startTransaction(name:operation:bindToScope: true)`. Read this property to create child spans.
+
+  ```swift
+  SentrySDK.configureScope { scope in
+      let childSpan = scope.span?.startChild(operation: "db.query")
+      // ... perform query ...
+      childSpan?.finish()
+  }
+  ```
+</ParamField>
+
+<ParamField body="tags" type="[String: String]" readonly>
+  A read-only snapshot of all tags currently set on the scope. Tags are indexed in Sentry and support fast search and filtering.
+</ParamField>
+
+<ParamField body="attributes" type="[String: Any]" readonly>
+  A read-only snapshot of all attributes set on the scope. Attributes are applied to structured logs only, not to events, transactions, or spans.
+</ParamField>
+
+---
+
+## User
+
+### `setUser(_:)`
+
+Sets the authenticated user context. The user is attached to every subsequent event. Pass `nil` to clear.
+
+```swift
+SentrySDK.configureScope { scope in
+    let user = User(userId: "user-123")
+    user.email = "user@example.com"
+    user.username = "jsmith"
+    scope.setUser(user)
+}
+```
+
+```objc
+[SentrySDK configureScopeWithBlock:^(SentryScope *scope) {
+    SentryUser *user = [[SentryUser alloc] initWithUserId:@"user-123"];
+    user.email = @"user@example.com";
+    [scope setUser:user];
+}];
+```
+
+<ParamField body="user" type="SentryUser?">
+  The user to associate with the scope. Pass `nil` to remove the user from subsequent events.
+</ParamField>
+
+---
+
+## Tags
+
+Tags are searchable `String` → `String` key/value pairs indexed by Sentry. They appear in the event detail and can be used to filter issues.
+
+### `setTag(value:key:)`
+
+Sets a single tag on the scope, overwriting any existing value for that key.
+
+```swift
+scope.setTag(value: "premium", key: "plan")
+scope.setTag(value: "ios", key: "platform")
+```
+
+<ParamField body="value" type="String" required>
+  The tag value.
+</ParamField>
+
+<ParamField body="key" type="String" required>
+  The tag key. Tag keys are indexed; keep them low-cardinality.
+</ParamField>
+
+### `setTags(_:)`
+
+Replaces **all** tags on the scope with the provided dictionary.
+
+```swift
+scope.setTags(["plan": "premium", "region": "us-east-1"])
+```
+
+### `removeTag(key:)`
+
+Removes the tag with the given key.
+
+```swift
+scope.removeTag(key: "plan")
+```
+
+---
+
+## Extras
+
+Extras are arbitrary, non-indexed `String` → `Any` key/value data attached to events. Use them for debugging information that does not need to be searchable.
+
+### `setExtra(value:key:)`
+
+Sets a single extra value on the scope.
+
+```swift
+scope.setExtra(value: 42, key: "retry_count")
+scope.setExtra(value: ["a", "b"], key: "attempted_routes")
+```
+
+<ParamField body="value" type="Any?" required>
+  Any JSON-serializable value: `String`, `Int`, `Double`, `Bool`, `Array`, or `Dictionary`.
+</ParamField>
+
+<ParamField body="key" type="String" required>
+  The extra key.
+</ParamField>
+
+### `setExtras(_:)`
+
+Replaces **all** extras on the scope with the provided dictionary.
+
+### `removeExtra(key:)`
+
+Removes the extra with the given key.
+
+---
+
+## Context
+
+Contexts are structured dictionaries displayed as collapsible sections in the Sentry event detail UI. Use them for runtime state like device info, app config, or feature flags.
+
+### `setContext(value:key:)`
+
+Sets a named context dictionary on the scope.
+
+```swift
+scope.setContext(
+    value: ["version": "3.2.1", "endpoint": "us-west-2"],
+    key: "backend"
+)
+```
+
+<ParamField body="value" type="[String: Any]" required>
+  A dictionary of string keys to JSON-serializable values.
+</ParamField>
+
+<ParamField body="key" type="String" required>
+  The context namespace shown in the Sentry UI.
+</ParamField>
+
+### `removeContext(key:)`
+
+Removes the context with the given key.
+
+---
+
+## Breadcrumbs
+
+Breadcrumbs are a trail of events leading up to an error. The SDK automatically adds breadcrumbs for network requests, navigation events, and system notifications. Use the methods below to add your own.
+
+### `addBreadcrumb(_:)`
+
+Appends a breadcrumb to the scope. When `maxBreadcrumbs` is reached, the oldest breadcrumb is dropped.
+
+```swift
+let crumb = Breadcrumb()
+crumb.category = "auth"
+crumb.message = "User signed in"
+crumb.level = .info
+crumb.data = ["method": "oauth"]
+scope.addBreadcrumb(crumb)
+```
+
+<ParamField body="crumb" type="Breadcrumb" required>
+  The breadcrumb to append.
+</ParamField>
+
+### `clearBreadcrumbs()`
+
+Removes all breadcrumbs from the scope.
+
+```swift
+scope.clearBreadcrumbs()
+```
+
+---
+
+## Attachments
+
+Attachments are files uploaded alongside events, visible in the Sentry issue detail.
+
+### `addAttachment(_:)`
+
+Adds an attachment to the scope. Every subsequent event includes this attachment.
+
+```swift
+// Attach a log file
+if let logURL = logFileURL {
+    scope.addAttachment(Attachment(path: logURL.path))
+}
+
+// Attach in-memory data
+let jsonData = try! JSONSerialization.data(withJSONObject: diagnostics)
+scope.addAttachment(Attachment(data: jsonData, filename: "diagnostics.json"))
+```
+
+<ParamField body="attachment" type="SentryAttachment" required>
+  The attachment to add. Each attachment is sent with every event captured while it remains on the scope.
+</ParamField>
+
+### `clearAttachments()`
+
+Removes all attachments from the scope.
+
+---
+
+## Fingerprinting
+
+### `setFingerprint(_:)`
+
+Overrides Sentry's default event grouping algorithm. Events with the same fingerprint are grouped into the same issue.
+
+```swift
+scope.setFingerprint(["my-module", "{{ default }}"])
+```
+
+Pass `nil` to revert to default grouping.
+
+<ParamField body="fingerprint" type="[String]?" required>
+  An array of strings. Use `"{{ default }}"` to include Sentry's built-in fingerprint as one component.
+</ParamField>
+
+---
+
+## Level
+
+### `setLevel(_:)`
+
+Sets the minimum severity level for events captured from this scope. Individual events can still override this at capture time.
+
+```swift
+scope.setLevel(.warning)
+```
+
+<ParamField body="level" type="SentryLevel" required>
+  One of `.debug`, `.info`, `.warning`, `.error`, or `.fatal`.
+</ParamField>
+
+---
+
+## Environment and distribution
+
+### `setEnvironment(_:)`
+
+Overrides the environment string set in `Options` for events captured from this scope.
+
+```swift
+scope.setEnvironment("canary")
+```
+
+### `setDist(_:)`
+
+Overrides the distribution identifier for events captured from this scope.
+
+```swift
+scope.setDist("42")
+```
+
+---
+
+## Clearing the scope
+
+### `clear()`
+
+Resets the scope to its initial state: removes user, tags, extras, contexts, breadcrumbs, attachments, fingerprint, level, environment, dist, and the active span.
+
+```swift
+SentrySDK.configureScope { scope in
+    scope.clear()
+}
+```

@@ -1,0 +1,246 @@
+---
+title: "Filtering events"
+description: "Control which errors, spans, breadcrumbs, and HTTP requests the Sentry Cocoa SDK captures and sends."
+keywords: ["filtering", "beforeSend", "sampleRate", "tracesSampler", "beforeBreadcrumb", "inAppIncludes", "inAppExcludes", "tracePropagationTargets", "failedRequestTargets"]
+---
+
+Filtering lets you reduce noise, protect user privacy, and manage your event volume quota. You can filter at several levels: individual events, spans, breadcrumbs, and network requests.
+
+## Dropping or modifying error events with `beforeSend`
+
+The `beforeSend` callback is called immediately before an error event is serialized and sent. Return the event to send it, modify it in place, or return `nil` to drop it entirely.
+
+<CodeGroup>
+
+```swift AppDelegate.swift
+SentrySDK.start { options in
+    options.dsn = "https://examplePublicKey@o0.ingest.sentry.io/0"
+
+    options.beforeSend = { event in
+        // Drop events from a specific module
+        if event.exceptions?.first?.type == "NetworkUnavailableError" {
+            return nil
+        }
+
+        // Redact the user's email before sending
+        event.user?.email = nil
+
+        return event
+    }
+}
+```
+
+```objc AppDelegate.m
+[SentrySDK startWithConfigureOptions:^(SentryOptions *options) {
+    options.dsn = @"https://examplePublicKey@o0.ingest.sentry.io/0";
+
+    options.beforeSend = ^SentryEvent * _Nullable(SentryEvent * _Nonnull event) {
+        if ([event.exceptions.firstObject.type isEqualToString:@"NetworkUnavailableError"]) {
+            return nil;
+        }
+        event.user.email = nil;
+        return event;
+    };
+}];
+```
+
+</CodeGroup>
+
+<Note>
+`beforeSend` does not run for crash events. Use `onLastRunStatusDetermined` to inspect the crash event from the previous session.
+</Note>
+
+## Error sampling with `sampleRate`
+
+To send only a fraction of error events, set `sampleRate` to a value between `0.0` and `1.0`. The SDK applies this uniformly at random before the event is processed.
+
+```swift
+options.sampleRate = 0.25 // send 25% of error events
+```
+
+This is a blunt instrument—use `beforeSend` when you need conditional logic. Use `sampleRate` when you simply need to reduce overall volume.
+
+## Trace sampling
+
+### Uniform sampling with `tracesSampleRate`
+
+Set a static fraction of transactions to record:
+
+```swift
+options.tracesSampleRate = 0.1 // record 10% of transactions
+```
+
+Setting this to `nil` or `0.0` disables performance tracing entirely.
+
+### Dynamic sampling with `tracesSampler`
+
+Use `tracesSampler` when the sample rate should vary by transaction type, route, or any runtime condition. The callback receives a `SentrySamplingContext` and must return a value in `[0.0, 1.0]`.
+
+<CodeGroup>
+
+```swift AppDelegate.swift
+options.tracesSampler = { context in
+    let name = context.transactionContext.name
+
+    // Drop health-check transactions entirely
+    if name.hasPrefix("GET /health") {
+        return 0
+    }
+
+    // Sample checkout flows at full rate
+    if name.contains("/checkout") {
+        return 1.0
+    }
+
+    // Everything else at 10%
+    return 0.1
+}
+```
+
+```objc AppDelegate.m
+options.tracesSampler = ^NSNumber * _Nullable(SentrySamplingContext * _Nonnull context) {
+    NSString *name = context.transactionContext.name;
+
+    if ([name hasPrefix:@"GET /health"]) {
+        return @0;
+    }
+    if ([name containsString:@"/checkout"]) {
+        return @1.0;
+    }
+    return @0.1;
+};
+```
+
+</CodeGroup>
+
+<Tip>
+When both `tracesSampler` and `tracesSampleRate` are set, `tracesSampler` takes precedence.
+</Tip>
+
+## Filtering breadcrumbs with `beforeBreadcrumb`
+
+The `beforeBreadcrumb` callback runs before each breadcrumb is added to the in-memory buffer. Return the breadcrumb to keep it (optionally modified), or return `nil` to drop it.
+
+<CodeGroup>
+
+```swift AppDelegate.swift
+options.beforeBreadcrumb = { breadcrumb in
+    // Drop all HTTP breadcrumbs to reduce noise
+    if breadcrumb.category == "http" {
+        return nil
+    }
+
+    // Redact query strings from navigation breadcrumbs
+    if breadcrumb.category == "navigation",
+       var url = breadcrumb.data?["to"] as? String,
+       let queryStart = url.firstIndex(of: "?") {
+        url = String(url[url.startIndex..<queryStart])
+        breadcrumb.data?["to"] = url
+    }
+
+    return breadcrumb
+}
+```
+
+```objc AppDelegate.m
+options.beforeBreadcrumb = ^SentryBreadcrumb * _Nullable(SentryBreadcrumb * _Nonnull breadcrumb) {
+    if ([breadcrumb.category isEqualToString:@"http"]) {
+        return nil;
+    }
+    return breadcrumb;
+};
+```
+
+</CodeGroup>
+
+## Stack frame classification with `inAppIncludes` and `inAppExcludes`
+
+Sentry uses the "in-app" flag on stack frames to distinguish your code from system and third-party frameworks. The SDK marks frames as in-app when the frame's module name starts with any prefix in `inAppIncludes`, and marks them as not in-app when they match `inAppExcludes`.
+
+By default, `inAppIncludes` contains your app's `CFBundleExecutable` name.
+
+```swift
+SentrySDK.start { options in
+    options.dsn = "https://examplePublicKey@o0.ingest.sentry.io/0"
+
+    // Add additional in-app modules (e.g., a local Swift package)
+    options.add(inAppInclude: "MyLocalFramework")
+
+    // Exclude a vendored library that you don't own
+    options.add(inAppExclude: "ThirdPartyLib")
+}
+```
+
+Frames that are not in-app are collapsed in the Sentry UI by default, keeping the stack trace focused on your code.
+
+## Controlling distributed trace propagation with `tracePropagationTargets`
+
+The `tracePropagationTargets` option determines which outgoing HTTP requests receive `sentry-trace` and `baggage` headers. Only requests to matching hosts participate in distributed tracing. The default is to propagate to all URLs.
+
+```swift
+// Restrict propagation to your own backend only
+options.tracePropagationTargets = [
+    "api.myapp.com",
+    try! NSRegularExpression(pattern: "^https://.*\\.myapp\\.com")
+]
+```
+
+To disable propagation entirely, set the array to an empty list:
+
+```swift
+options.tracePropagationTargets = []
+```
+
+Each entry can be:
+- A `String` — matched as a substring of the full URL.
+- An `NSRegularExpression` — matched against the full URL.
+
+## Filtering automatic HTTP error capture
+
+### `failedRequestTargets`
+
+Limits automatic HTTP error capture to requests whose URL matches. The default captures all URLs.
+
+```swift
+// Only capture errors from your own API
+options.failedRequestTargets = ["api.myapp.com"]
+```
+
+### `failedRequestStatusCodes`
+
+Defines the HTTP status code ranges that trigger an automatic error event. The default is `500–599`.
+
+```swift
+// Capture 4xx and 5xx errors
+options.failedRequestStatusCodes = [
+    HttpStatusCodeRange(min: 400, max: 499),
+    HttpStatusCodeRange(min: 500, max: 599)
+]
+```
+
+### Combined example
+
+```swift
+SentrySDK.start { options in
+    options.dsn = "https://examplePublicKey@o0.ingest.sentry.io/0"
+    options.enableCaptureFailedRequests = true
+
+    // Capture only server errors on your own API
+    options.failedRequestTargets = ["api.myapp.com"]
+    options.failedRequestStatusCodes = [HttpStatusCodeRange(min: 500, max: 599)]
+}
+```
+
+## Filtering spans with `beforeSendSpan`
+
+Drop or modify individual spans before they are sent:
+
+```swift
+options.beforeSendSpan = { span in
+    // Drop spans for a specific operation type
+    if span.operation == "db.query" && span.spanDescription?.contains("SELECT 1") == true {
+        return nil
+    }
+    return span
+}
+```

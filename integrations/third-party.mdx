@@ -1,0 +1,297 @@
+---
+title: "Third-party integrations"
+description: "Bridge popular Apple logging frameworks to Sentry's structured logging system."
+keywords: ["cocoalumberjack", "swiftlog", "pulse", "swiftybeaver", "logging", "breadcrumbs", "structured logs"]
+---
+
+The Sentry Cocoa SDK provides integrations for popular Apple logging frameworks. Each integration is published as a dedicated Swift Package Manager repository rather than being bundled in the main `sentry-cocoa` package.
+
+## Why separate repositories?
+
+SPM downloads all declared package dependencies, even when the user does not import the corresponding module. Bundling CocoaLumberjack, SwiftLog, Pulse, and SwiftyBeaver inside `sentry-cocoa` would force every downstream consumer to download those libraries regardless of whether they use the integrations.
+
+To avoid this, integration source code lives in `3rd-party-integrations/` inside the main `sentry-cocoa` repository, and automated release workflows mirror each integration into its own dedicated repository. You add only the repositories you need.
+
+<Info>
+All integration development happens in the main `sentry-cocoa` repository. The dedicated repositories are mirrors that are updated automatically on each release, so their version numbers stay in sync with the main SDK.
+</Info>
+
+## Available integrations
+
+<CardGroup cols={2}>
+  <Card title="SentryCocoaLumberjack" icon="align-left" href="#sentrycocoalumberjack">
+    Forwards CocoaLumberjack log entries to Sentry structured logs.
+  </Card>
+  <Card title="SentrySwiftLog" icon="terminal" href="#sentryswiftlog">
+    Forwards swift-log entries to Sentry structured logs.
+  </Card>
+  <Card title="SentryPulse" icon="activity" href="#sentrypulse">
+    Forwards Pulse log entries to Sentry structured logs.
+  </Card>
+  <Card title="SentrySwiftyBeaver" icon="layers" href="#sentryswiftybeaver">
+    Forwards SwiftyBeaver log entries to Sentry structured logs.
+  </Card>
+</CardGroup>
+
+---
+
+## SentryCocoaLumberjack
+
+A [CocoaLumberjack](https://github.com/CocoaLumberjack/CocoaLumberjack) logger that forwards log entries to Sentry's structured logging system with full context: source location, thread information, and log levels.
+
+### Installation
+
+```swift Package.swift
+dependencies: [
+    .package(url: "https://github.com/getsentry/sentry-cocoa-cocoalumberjack", from: "9.0.0")
+]
+```
+
+### Usage
+
+```swift
+import Sentry
+import SentryCocoaLumberjack
+import CocoaLumberjackSwift
+
+SentrySDK.start { options in
+    options.dsn = "https://examplePublicKey@o0.ingest.sentry.io/0"
+    options.enableLogs = true
+}
+
+// Add the logger; the second argument sets the minimum CocoaLumberjack level
+// that will be forwarded to Sentry.
+DDLog.add(SentryCocoaLumberjackLogger(), with: .info)
+
+DDLogInfo("User logged in")
+DDLogError("Payment failed")
+DDLogWarn("API rate limit approaching")
+```
+
+To restrict which log levels are forwarded, pass a stricter level when registering:
+
+```swift
+// Only forward .error and above to Sentry
+DDLog.add(SentryCocoaLumberjackLogger(), with: .error)
+```
+
+### Log level mapping
+
+| CocoaLumberjack | Sentry |
+| --------------- | ------ |
+| `.error`        | `error` |
+| `.warning`      | `warn` |
+| `.info`         | `info` |
+| `.debug`        | `debug` |
+| `.verbose`      | `trace` |
+
+### Automatic attributes
+
+Every forwarded log entry includes:
+
+- `sentry.origin` — `"auto.logging.cocoalumberjack"`
+- `cocoalumberjack.level` — original CocoaLumberjack level name
+- `code.file.path` — source file name
+- `code.function.name` — function name
+- `code.line.number` — line number
+- `cocoalumberjack.context` — log context integer
+- `cocoalumberjack.timestamp` — log timestamp
+- `cocoalumberjack.threadID` — thread ID
+- `cocoalumberjack.threadName` — thread name (when available)
+- `cocoalumberjack.queueLabel` — dispatch queue label (when available)
+
+---
+
+## SentrySwiftLog
+
+A [swift-log](https://github.com/apple/swift-log) `LogHandler` that forwards log entries to Sentry's structured logging system with metadata, source location, and log levels.
+
+### Installation
+
+```swift Package.swift
+dependencies: [
+    .package(url: "https://github.com/getsentry/sentry-cocoa-swiftlog", from: "1.0.0")
+]
+```
+
+### Usage
+
+Bootstrap `LoggingSystem` with `SentryLogHandler` early in your app lifecycle:
+
+```swift
+import Sentry
+import Logging
+
+SentrySDK.start { options in
+    options.dsn = "https://examplePublicKey@o0.ingest.sentry.io/0"
+    options.enableLogs = true
+}
+
+var handler = SentryLogHandler(logLevel: .info)
+// Handler-level metadata is included with every log entry.
+handler.metadata["app_version"] = "1.0.0"
+handler.metadata["environment"] = "production"
+
+LoggingSystem.bootstrap { _ in handler }
+
+let logger = Logger(label: "com.example.app")
+logger.info("User logged in", metadata: ["userId": "12345"])
+logger.error("Payment failed", metadata: ["errorCode": "500"])
+```
+
+Call-site metadata takes precedence over handler metadata when keys conflict.
+
+### Log level mapping
+
+| swift-log  | Sentry  |
+| ---------- | ------- |
+| `.trace`   | `trace` |
+| `.debug`   | `debug` |
+| `.info`    | `info`  |
+| `.notice`  | `info`  |
+| `.warning` | `warn`  |
+| `.error`   | `error` |
+| `.critical`| `fatal` |
+
+### Automatic attributes
+
+- `sentry.origin` — `"auto.logging.swift-log"`
+- `swift-log.level` — original swift-log level name
+- `swift-log.source` — log source label
+- `code.file.path` — source file name
+- `code.function.name` — function name
+- `code.line.number` — line number
+
+All metadata keys are prefixed with `swift-log.` in Sentry attributes (for example, `swift-log.userId`).
+
+---
+
+## SentryPulse
+
+A [Pulse](https://github.com/kean/Pulse) integration that observes `LoggerStore.events` and forwards `.messageStored` events to Sentry's structured logging system.
+
+### Installation
+
+```swift Package.swift
+dependencies: [
+    .package(url: "https://github.com/getsentry/sentry-cocoa-pulse", from: "9.0.0")
+]
+```
+
+### Usage
+
+```swift
+import Sentry
+import Pulse
+import SentryPulse
+
+SentrySDK.start { options in
+    options.dsn = "https://examplePublicKey@o0.ingest.sentry.io/0"
+    options.enableLogs = true
+}
+
+SentryPulse.start()
+
+let logger = LoggerStore.shared.makeLogger(label: "com.example.app")
+logger.info("User logged in", metadata: ["userId": "12345"])
+logger.error("Payment failed", metadata: ["errorCode": 500])
+```
+
+Calling `start()` multiple times has no effect — the integration is only started once. Use `SentryPulse.stop()` to remove the observer.
+
+To use a custom `LoggerStore`:
+
+```swift
+let customStore = try LoggerStore(storeURL: customURL, options: [.inMemory])
+SentryPulse.start(loggerStore: customStore)
+```
+
+### Log level mapping
+
+| Pulse       | Sentry  |
+| ----------- | ------- |
+| `.trace`    | `trace` |
+| `.debug`    | `debug` |
+| `.info`     | `info`  |
+| `.notice`   | `info`  |
+| `.warning`  | `warn`  |
+| `.error`    | `error` |
+| `.critical` | `fatal` |
+
+### Automatic attributes
+
+- `sentry.origin` — `"auto.logging.pulse"`
+- `pulse.level` — original Pulse level name
+- `pulse.label` — logger label
+- `code.file.path` — source file name (when available)
+- `code.function.name` — function name (when available)
+- `code.line.number` — line number
+
+All Pulse metadata is prefixed with `pulse.` (for example, `pulse.userId`).
+
+---
+
+## SentrySwiftyBeaver
+
+A [SwiftyBeaver](https://github.com/SwiftyBeaver/SwiftyBeaver) `BaseDestination` that forwards log entries to Sentry's structured logging system.
+
+### Installation
+
+```swift Package.swift
+dependencies: [
+    .package(url: "https://github.com/getsentry/sentry-cocoa-swiftybeaver", from: "9.0.0")
+]
+```
+
+### Usage
+
+```swift
+import Sentry
+import SwiftyBeaver
+import SentrySwiftyBeaver
+
+SentrySDK.start { options in
+    options.dsn = "https://examplePublicKey@o0.ingest.sentry.io/0"
+    options.enableLogs = true
+}
+
+let log = SwiftyBeaver.self
+let sentryDestination = SentryDestination()
+log.addDestination(sentryDestination)
+
+log.info("User logged in", context: ["userId": "12345", "sessionId": "abc"])
+log.error("Payment failed")
+```
+
+Set `minLevel` to restrict which messages are forwarded:
+
+```swift
+let sentryDestination = SentryDestination()
+sentryDestination.minLevel = .error
+log.addDestination(sentryDestination)
+```
+
+### Log level mapping
+
+| SwiftyBeaver | Sentry  |
+| ------------ | ------- |
+| `.verbose`   | `trace` |
+| `.debug`     | `debug` |
+| `.info`      | `info`  |
+| `.warning`   | `warn`  |
+| `.error`     | `error` |
+| `.critical`  | `fatal` |
+| `.fault`     | `fatal` |
+
+### Context handling
+
+When `context` is a `[String: Any]` dictionary, each key becomes a Sentry log attribute prefixed with `swiftybeaver.context.` (for example, `swiftybeaver.context.userId`). For non-dictionary contexts the entire value is stored as the string attribute `swiftybeaver.context`.
+
+### Automatic attributes
+
+- `sentry.origin` — `"auto.logging.swiftybeaver"`
+- `swiftybeaver.level` — original SwiftyBeaver level raw value
+- `swiftybeaver.thread` — thread identifier
+- `code.file.path` — source file name
+- `code.function.name` — function name
+- `code.line.number` — line number

@@ -1,0 +1,162 @@
+---
+title: 'Session Replay'
+description: 'Record and replay user sessions to reproduce bugs and understand how users interact with your app.'
+keywords: ['session replay', 'recording', 'privacy', 'masking', 'iOS', 'tvOS']
+---
+
+Session Replay records your app's UI as a video and sends it to Sentry alongside error events. When an error occurs, you can watch exactly what happened before and during the crash — without needing to reproduce the bug manually.
+
+<Info>
+Session Replay requires iOS 16 or later. tvOS is also supported.
+</Info>
+
+## How it works
+
+The SDK captures screenshots of your app's view hierarchy at a low frame rate (1 fps by default) and encodes them into a video. Two recording modes are available:
+
+- **Session recording** — captures the full session continuously, up to 1 hour. Controlled by `sessionSampleRate`.
+- **Error buffer recording** — keeps a rolling 30-second buffer and uploads it when an error event is captured. Controlled by `onErrorSampleRate`.
+
+Both modes can be active at the same time.
+
+## Enable session replay
+
+Configure the `sessionReplay` property on `SentryOptions` when starting the SDK:
+
+<CodeGroup>
+
+```swift Swift
+SentrySDK.start { options in
+    options.dsn = "___PUBLIC_DSN___"
+
+    options.sessionReplay.sessionSampleRate = 0.1   // record 10 % of all sessions
+    options.sessionReplay.onErrorSampleRate = 1.0   // always buffer on errors
+}
+```
+
+```objc Objective-C
+[SentrySDK startWithConfigureOptions:^(SentryOptions *options) {
+    options.dsn = @"___PUBLIC_DSN___";
+
+    options.sessionReplay.sessionSampleRate = 0.1;
+    options.sessionReplay.onErrorSampleRate = 1.0;
+}];
+```
+
+</CodeGroup>
+
+Both sample rates default to `0` (disabled). Set at least one to a value greater than `0` to activate the feature.
+
+## Configuration reference
+
+`SentryReplayOptions` is accessible via `options.sessionReplay`. All properties have typed defaults that you can inspect in `SentryReplayOptions.DefaultValues`.
+
+| Property | Type | Default | Description |
+|---|---|---|---|
+| `sessionSampleRate` | `Float` | `0` | Fraction of sessions to record continuously. `0` = never, `1.0` = always. |
+| `onErrorSampleRate` | `Float` | `0` | Fraction of errors for which a 30-second replay buffer is uploaded. |
+| `maskAllText` | `Bool` | `true` | Redact all text elements by drawing a black rectangle over them. |
+| `maskAllImages` | `Bool` | `true` | Redact all non-bundled images. |
+| `quality` | `SentryReplayQuality` | `.medium` | Video quality; higher quality increases CPU and bandwidth usage. |
+| `maskedViewClasses` | `[AnyClass]` | `[]` | Additional `UIView` subclasses to always mask. |
+| `unmaskedViewClasses` | `[AnyClass]` | `[]` | `UIView` subclasses to exclude from masking. Takes precedence over `maskedViewClasses`. |
+
+### Quality levels
+
+| Level | Video scale | Bit rate |
+|---|---|---|
+| `.low` | 80% | 20,000 bps |
+| `.medium` (default) | 100% | 40,000 bps |
+| `.high` | 100% | 60,000 bps |
+
+```swift Swift
+options.sessionReplay.quality = .low  // reduce bandwidth and CPU usage
+```
+
+## Privacy and masking
+
+Privacy is enabled by default. With `maskAllText = true` and `maskAllImages = true`, the SDK replaces text and non-bundled images with black rectangles before encoding the video. No raw text or image data leaves the device.
+
+### Mask a specific view (UIKit)
+
+Call `sentryReplayMask()` on any `UIView` to explicitly mark it as sensitive, even when `maskAllText` is `false`:
+
+```swift Swift
+passwordField.sentryReplayMask()
+```
+
+### Unmask a specific view (UIKit)
+
+Call `sentryReplayUnmask()` to opt a view out of masking when global masking is enabled:
+
+```swift Swift
+publicAvatarView.sentryReplayUnmask()
+```
+
+### Mask and unmask in SwiftUI
+
+Use the `.sentryReplayMask()` and `.sentryReplayUnmask()` view modifiers:
+
+```swift SwiftUI
+// Mask a sensitive view
+Text(user.creditCardNumber)
+    .sentryReplayMask()
+
+// Unmask a view that would otherwise be covered by a masked ancestor
+Image("public-banner")
+    .sentryReplayUnmask()
+```
+
+### Mask or unmask custom view classes
+
+Use `maskedViewClasses` and `unmaskedViewClasses` to apply rules globally to entire view types:
+
+```swift Swift
+options.sessionReplay.maskedViewClasses = [MyCustomSensitiveView.self]
+options.sessionReplay.unmaskedViewClasses = [MyPublicMapView.self]
+```
+
+### SentryReplayApi: mask views programmatically
+
+The `SentrySDK.replay` object exposes imperative masking helpers:
+
+```swift Swift
+// Mask a view after it has been displayed
+SentrySDK.replay.maskView(myView)
+
+// Remove masking from a view
+SentrySDK.replay.unmaskView(myView)
+```
+
+## Controlling the replay session
+
+You can pause and resume recording, or start/stop it manually:
+
+```swift Swift
+// Pause recording (e.g., when showing a sensitive payment screen)
+SentrySDK.replay.pause()
+
+// Resume after the sensitive screen is dismissed
+SentrySDK.replay.resume()
+
+// Manually start recording (if not auto-started by sample rate)
+SentrySDK.replay.start()
+
+// Stop recording
+SentrySDK.replay.stop()
+```
+
+## Performance impact
+
+Session Replay renders the view hierarchy on the main thread at 1 fps. The SDK uses an optimised renderer (`enableViewRendererV2`, enabled by default) that benchmarks at approximately 36ms per frame on older devices — compared to ~160ms with the legacy renderer. You can further reduce overhead by setting `quality` to `.low`.
+
+<Warning>
+Avoid enabling session replay with high sample rates in performance-critical apps without first profiling the impact on your specific device targets.
+</Warning>
+
+## Limitations
+
+- Requires iOS 16+ or tvOS 16+. The feature is not available on macOS, watchOS, or visionOS.
+- Replay is video-based. Dynamic content such as Metal or SceneKit layers, camera previews, and `WKWebView` content may not render correctly.
+- The maximum session recording duration is 1 hour (`maximumDuration`).
+- The error buffer captures at most 30 seconds before the error event (`errorReplayDuration`).

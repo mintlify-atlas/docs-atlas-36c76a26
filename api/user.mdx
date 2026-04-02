@@ -1,0 +1,161 @@
+---
+title: "SentryUser"
+description: "Represents the currently authenticated user. Attaching a user to the scope lets you search, filter, and understand the impact of errors across your user base."
+---
+
+`SentryUser` (Swift: `User`) carries identity information about the person experiencing an event. Setting a user on the scope enriches every subsequent event with that data until the user is cleared.
+
+## Setting the current user
+
+<CodeGroup>
+
+```swift Swift
+let user = User()
+user.userId = "abc123"
+user.email = "user@example.com"
+SentrySDK.setUser(user)
+```
+
+```objc Objective-C
+SentryUser *user = [[SentryUser alloc] init];
+user.userId = @"abc123";
+user.email = @"user@example.com";
+[SentrySDK setUser:user];
+```
+
+</CodeGroup>
+
+### Setting the user via scope
+
+If you need to combine the user update with other scope changes, use `configureScope`:
+
+<CodeGroup>
+
+```swift Swift
+SentrySDK.configureScope { scope in
+    let user = User(userId: "abc123")
+    user.email = "user@example.com"
+    scope.setUser(user)
+}
+```
+
+```objc Objective-C
+[SentrySDK configureScopeWithCallback:^(SentryScope * _Nonnull scope) {
+    SentryUser *user = [[SentryUser alloc] initWithUserId:@"abc123"];
+    user.email = @"user@example.com";
+    [scope setUser:user];
+}];
+```
+
+</CodeGroup>
+
+### Clearing the user
+
+Call `setUser(nil)` when the user signs out to stop associating subsequent events with them:
+
+<CodeGroup>
+
+```swift Swift
+SentrySDK.setUser(nil)
+```
+
+```objc Objective-C
+[SentrySDK setUser:nil];
+```
+
+</CodeGroup>
+
+## Initializers
+
+<ResponseField name="init()" type="User">
+  Creates a user with all properties `nil`.
+</ResponseField>
+
+<ResponseField name="init(userId:)" type="User">
+  Creates a user with a pre-set `userId`.
+
+  ```swift
+  let user = User(userId: "abc123")
+  ```
+</ResponseField>
+
+## Properties
+
+At least one identifying property should be set; Sentry uses whichever fields are present to construct a user identifier.
+
+<ResponseField name="userId" type="String">
+  Your application's internal identifier for the user (e.g. a database primary key or UUID). Maps to the `id` field in the Sentry event payload.
+</ResponseField>
+
+<ResponseField name="email" type="String">
+  The user's email address.
+</ResponseField>
+
+<ResponseField name="username" type="String">
+  The user's username or handle.
+</ResponseField>
+
+<ResponseField name="ipAddress" type="String">
+  The user's IP address. Set to `"{{auto}}"` to have Sentry infer it from the inbound request.
+
+  <Warning>
+    IP addresses are personally identifiable information (PII). Only collect this field when you have a legitimate need and appropriate consent. If `sendDefaultPii` is `false` (the default), the SDK will not send PII fields unless you set them explicitly.
+  </Warning>
+</ResponseField>
+
+<ResponseField name="name" type="String">
+  A human-readable display name for the user.
+</ResponseField>
+
+<ResponseField name="geo" type="SentryGeo">
+  Geographic information for the user.
+
+  <Expandable title="SentryGeo properties">
+    <ResponseField name="city" type="String">
+      City name (e.g. `"San Francisco"`).
+    </ResponseField>
+    <ResponseField name="countryCode" type="String">
+      ISO 3166-1 alpha-2 country code (e.g. `"US"`).
+    </ResponseField>
+    <ResponseField name="region" type="String">
+      Region or state name (e.g. `"California"`).
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="data" type="[String: Any]">
+  Arbitrary additional data about the user. Values must be JSON-serialisable.
+
+  ```swift
+  user.data = [
+      "subscription_tier": "pro",
+      "account_age_days": 365
+  ]
+  ```
+</ResponseField>
+
+## PII and sendDefaultPii
+
+By default, `sendDefaultPii` is `false`, which means the SDK strips automatically collected PII (such as the device's IP address) from events. Any PII you set explicitly on `SentryUser` — including `email`, `username`, `ipAddress`, and `name` — is always sent regardless of this setting.
+
+Enable `sendDefaultPii` only when you have user consent and comply with applicable privacy regulations:
+
+<CodeGroup>
+
+```swift Swift
+SentrySDK.start { options in
+    options.sendDefaultPii = true
+}
+```
+
+```objc Objective-C
+[SentrySDK startWithConfigureOptions:^(SentryOptions *options) {
+    options.sendDefaultPii = YES;
+}];
+```
+
+</CodeGroup>
+
+<Tip>
+  For GDPR compliance, consider using an anonymous `userId` (such as a hashed identifier) and omitting `email` and `username` unless you have explicit consent to collect them.
+</Tip>

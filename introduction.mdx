@@ -1,0 +1,79 @@
+---
+title: "Introduction"
+description: "The official Sentry SDK for iOS, macOS, tvOS, watchOS, iPadOS, and visionOS."
+keywords: ["sentry", "cocoa", "ios", "swift", "error monitoring", "crash reporting", "apple"]
+---
+
+The Sentry Cocoa SDK is the official client library for integrating [Sentry](https://sentry.io) into Apple platform applications. It provides automatic crash reporting, distributed performance tracing, session replay, and user feedback — giving you the visibility you need to understand and fix issues in production.
+
+## Supported platforms
+
+| Platform | Minimum version | Notes |
+|----------|----------------|-------|
+| iOS | 15.0 | Full support |
+| iPadOS | 15.0 | Full support |
+| macOS | 10.14 | Full support |
+| tvOS | 15.0 | Full support |
+| visionOS | 1.0 | Full support |
+| watchOS | 8.0 | Limited symbolication support; no crash handling |
+
+## Key features
+
+<CardGroup cols={2}>
+  <Card title="Crash reporting" icon="bug" href="/features/crash-reporting">
+    Automatically captures POSIX signals, Mach exceptions, uncaught ObjC exceptions, and C++ exceptions.
+  </Card>
+  <Card title="Performance monitoring" icon="gauge-high" href="/features/performance">
+    Auto-instruments HTTP requests, Core Data, file I/O, and UIViewController transitions with distributed tracing.
+  </Card>
+  <Card title="Session replay" icon="film" href="/features/session-replay">
+    Records and replays user sessions so you can visually reproduce bugs. Available on iOS 16+.
+  </Card>
+  <Card title="User feedback" icon="comment" href="/features/user-feedback">
+    Built-in feedback widget and programmatic API to collect structured reports from users.
+  </Card>
+  <Card title="Profiling" icon="chart-line" href="/features/profiling">
+    Continuous and trace-correlated sampling profiler for deep performance analysis.
+  </Card>
+  <Card title="App hang detection" icon="pause" href="/features/app-hangs">
+    Detects fully-blocking and non-fully-blocking main thread hangs and reports them with stack traces.
+  </Card>
+  <Card title="Breadcrumbs" icon="list" href="/features/breadcrumbs">
+    Automatic breadcrumbs for network requests, navigation events, and system notifications.
+  </Card>
+  <Card title="SwiftUI tracing" icon="swift" href="/integrations/swiftui">
+    Trace SwiftUI views and user interactions using `SentryTracedView` and the `sentryTrace()` modifier.
+  </Card>
+</CardGroup>
+
+## Architecture overview
+
+The SDK routes captured data through a three-layer pipeline before it reaches Sentry:
+
+```
+SentrySDK          ← public entry point (start, capture*, flush, close)
+  └─ SentryHub     ← owns the client and scope; routes captures and manages sessions
+       └─ SentryClient  ← builds events, applies scope data, invokes beforeSend
+            └─ SentryTransportAdapter → SentryHttpTransport → Sentry ingest
+```
+
+| Class | Role |
+|-------|------|
+| `SentrySDK` | Static public API — `start`, `capture(error:)`, `capture(message:)`, `flush`, `close` |
+| `SentryHub` | Central coordinator — owns `SentryClient` and `SentryScope`, manages integrations and sessions |
+| `SentryClient` | Event processor — builds `SentryEvent` objects, applies scope context, calls `beforeSend` |
+| `SentryScope` | Contextual data — tags, extras, breadcrumbs, user info, attachments, and the active span |
+| `SentryHttpTransport` | Rate-limited HTTP upload with disk persistence and automatic retry |
+
+Integrations — such as crash reporting, ANR detection, and network tracking — are modular components loaded during `SentrySDK.start`. Most are enabled by default and can be individually configured through `SentryOptions`.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Installation" icon="download" href="/installation">
+    Add the SDK to your project via Swift Package Manager, CocoaPods, or a pre-built XCFramework.
+  </Card>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Initialize the SDK and capture your first event in under five minutes.
+  </Card>
+</CardGroup>

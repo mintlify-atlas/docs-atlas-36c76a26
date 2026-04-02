@@ -1,0 +1,249 @@
+---
+title: 'User Feedback'
+description: 'Collect structured feedback from users directly inside your app using a managed widget or the programmatic API.'
+keywords: ['user feedback', 'feedback widget', 'shake gesture', 'screenshot', 'iOS']
+---
+
+User Feedback lets you collect a name, email address, and description from users when something goes wrong. You can pair feedback with a specific error event so that both appear in Sentry's issue stream together.
+
+Two approaches are available:
+
+- **Widget** — a managed UI that Sentry injects into your app automatically (iOS 13+). Requires no custom view code.
+- **Programmatic API** — build your own UI and submit a `SentryFeedback` object directly.
+
+## Widget
+
+The widget is a floating button that opens a full-screen form. Enable it by supplying a `configureUserFeedback` block when starting the SDK:
+
+<CodeGroup>
+
+```swift Swift
+SentrySDK.start { options in
+    options.dsn = "___PUBLIC_DSN___"
+
+    options.configureUserFeedback = { config in
+        // Optional: customise the widget and form here
+    }
+}
+```
+
+```objc Objective-C
+[SentrySDK startWithConfigureOptions:^(SentryOptions *options) {
+    options.dsn = @"___PUBLIC_DSN___";
+
+    options.configureUserFeedback = ^(SentryUserFeedbackConfiguration *config) {
+        // Optional: customise the widget and form here
+    };
+}];
+```
+
+</CodeGroup>
+
+By default, the widget button is injected automatically and labelled "Report a Bug". It appears in the bottom-right corner of the screen.
+
+<Warning>
+The widget does not currently support SwiftUI apps using the automatic injection path (`autoInject = true`). Use a `customButton` or the programmatic API instead.
+</Warning>
+
+### Trigger feedback with a shake gesture
+
+Set `useShakeGesture = true` to show the feedback form whenever the user shakes the device:
+
+```swift Swift
+options.configureUserFeedback = { config in
+    config.useShakeGesture = true
+}
+```
+
+If you want the shake gesture without the floating button, also disable auto-injection:
+
+```swift Swift
+options.configureUserFeedback = { config in
+    config.useShakeGesture = true
+    config.configureWidget = { widget in
+        widget.autoInject = false
+    }
+}
+```
+
+### Trigger feedback from a screenshot
+
+Set `showFormForScreenshots = true` to present the feedback form whenever the user takes a screenshot, with the screenshot pre-attached:
+
+```swift Swift
+options.configureUserFeedback = { config in
+    config.showFormForScreenshots = true
+}
+```
+
+### Widget positioning and appearance
+
+Customise the widget button via the `configureWidget` builder:
+
+```swift Swift
+options.configureUserFeedback = { config in
+    config.configureWidget = { widget in
+        widget.labelText = "Send Feedback"   // button label; nil shows only the icon
+        widget.showIcon = true
+        widget.location = [.bottom, .trailing]  // NSDirectionalRectEdge
+        widget.layoutUIOffset = UIOffset(horizontal: -16, vertical: -16)
+        widget.windowLevel = UIWindow.Level.normal + 1
+    }
+}
+```
+
+| Property | Type | Default | Description |
+|---|---|---|---|
+| `autoInject` | `Bool` | `true` | Automatically inject the widget button into the app UI. |
+| `labelText` | `String?` | `"Report a Bug"` | Button label. Set to `nil` to show only the icon. |
+| `showIcon` | `Bool` | `true` | Show the Sentry icon in the button. |
+| `location` | `NSDirectionalRectEdge` | `[.bottom, .trailing]` | Screen edge(s) at which to anchor the button. |
+| `layoutUIOffset` | `UIOffset` | `.zero` | Additional offset from the safe area layout guide. |
+| `windowLevel` | `UIWindow.Level` | `normal + 1` | Window level for the widget container. |
+
+### Form configuration
+
+Customise the form fields and labels via the `configureForm` builder:
+
+```swift Swift
+options.configureUserFeedback = { config in
+    config.configureForm = { form in
+        form.formTitle = "Report an Issue"
+        form.messageLabel = "What happened?"
+        form.messagePlaceholder = "Describe the problem in as much detail as possible."
+        form.isNameRequired = true
+        form.isEmailRequired = true
+        form.showBranding = false
+        form.submitButtonLabel = "Submit"
+        form.cancelButtonLabel = "Dismiss"
+    }
+}
+```
+
+| Property | Type | Default |
+|---|---|---|
+| `formTitle` | `String` | `"Report a Bug"` |
+| `messageLabel` | `String` | `"Description"` |
+| `messagePlaceholder` | `String` | `"What's the bug? What did you expect?"` |
+| `isNameRequired` | `Bool` | `false` |
+| `showName` | `Bool` | `true` |
+| `nameLabel` | `String` | `"Name"` |
+| `namePlaceholder` | `String` | `"Your Name"` |
+| `isEmailRequired` | `Bool` | `false` |
+| `showEmail` | `Bool` | `true` |
+| `emailLabel` | `String` | `"Email"` |
+| `emailPlaceholder` | `String` | `"your.email@example.org"` |
+| `submitButtonLabel` | `String` | `"Send Bug Report"` |
+| `cancelButtonLabel` | `String` | `"Cancel"` |
+| `showBranding` | `Bool` | `true` |
+| `useSentryUser` | `Bool` | `true` |
+
+When `useSentryUser = true`, the form pre-fills the name and email fields from the current scope's `SentryUser` object (set via `SentrySDK.setUser(_:)`).
+
+### Appearance theming
+
+Override colours and fonts through the `configureTheme` builder:
+
+```swift Swift
+options.configureUserFeedback = { config in
+    config.configureTheme = { theme in
+        theme.foreground = UIColor.label
+        theme.background = UIColor.systemBackground
+        theme.submitBackground = UIColor.systemBlue
+        theme.submitForeground = UIColor.white
+        theme.fontFamily = "Georgia"
+    }
+}
+```
+
+### Lifecycle callbacks
+
+React to form events using the callback properties on `SentryUserFeedbackConfiguration`:
+
+```swift Swift
+options.configureUserFeedback = { config in
+    config.onFormOpen = {
+        print("Feedback form opened")
+    }
+    config.onFormClose = {
+        print("Feedback form closed without submitting")
+    }
+    config.onSubmitSuccess = { data in
+        print("Feedback submitted: \(data)")
+    }
+    config.onSubmitError = { error in
+        print("Feedback submission failed: \(error)")
+    }
+}
+```
+
+### Show or hide the widget programmatically
+
+After the SDK has started, call the `SentrySDK.feedback` API:
+
+```swift Swift
+// Show the floating widget button
+SentrySDK.feedback.showWidget()
+
+// Hide the floating widget button
+SentrySDK.feedback.hideWidget()
+```
+
+## Programmatic API
+
+Use `SentrySDK.capture(feedback:)` when you want full control over the UI. Construct a `SentryFeedback` object with the data you collected and pass it to the SDK.
+
+```swift Swift
+let feedback = SentryFeedback(
+    message: "The checkout button does nothing after I tap it.",
+    name: "Alice",
+    email: "alice@example.com"
+)
+
+SentrySDK.capture(feedback: feedback)
+```
+
+### Attach feedback to a specific event
+
+If you already captured an error and want the feedback to appear alongside it, pass the error's `SentryId` as `associatedEventId`:
+
+```swift Swift
+let eventId = SentrySDK.capture(error: myError)
+
+let feedback = SentryFeedback(
+    message: "The app crashed when I tapped the export button.",
+    name: "Bob",
+    email: "bob@example.com",
+    associatedEventId: eventId
+)
+
+SentrySDK.capture(feedback: feedback)
+```
+
+### SentryFeedback fields
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `message` | `String` | Yes | The user's description of the problem. |
+| `name` | `String?` | No | The user's display name. |
+| `email` | `String?` | No | The user's email address. |
+| `source` | `SentryFeedbackSource` | No | `.widget` or `.custom`. Defaults to `.widget`. |
+| `associatedEventId` | `SentryId?` | No | Links this feedback to a previously captured event. |
+| `attachments` | `[Attachment]?` | No | Files (e.g. screenshots) to include with the feedback. |
+
+### Objective-C example
+
+```objc Objective-C
+SentryFeedback *feedback = [[SentryFeedback alloc] initWithMessage:@"Something went wrong."
+                                                              name:@"Carol"
+                                                             email:@"carol@example.com"
+                                                            source:SentryFeedbackSourceCustom
+                                               associatedEventId:nil
+                                                       attachments:nil];
+
+[SentrySDK captureFeedback:feedback];
+```
+
+## Platform availability
+
+The managed widget (`configureUserFeedback` / `SentryFeedbackAPI`) is available on **iOS 13+** only. The programmatic `SentrySDK.capture(feedback:)` call is available on all Apple platforms.

@@ -1,0 +1,361 @@
+---
+title: "SentryHub"
+description: "The central coordinator that owns a SentryClient and a Scope, routes all captures, and manages sessions. Most applications should use SentrySDK static methods instead."
+---
+
+`SentryHub` sits between `SentrySDK` and `SentryClient` in the SDK architecture. Each hub owns exactly one client and one scope, and all event routing flows through it.
+
+```
+SentrySDK (static façade)
+    └── SentryHub  ← owns client + scope
+        └── SentryClient  ← builds events, applies scope, sends envelopes
+```
+
+<Note>
+  `SentrySDK` delegates every capture call to the **current hub**. For the vast majority of apps, using `SentrySDK` directly is sufficient and simpler. Use `SentryHub` directly only when you need independent capture pipelines — for example, to route events from different app modules to different Sentry projects or DSNs.
+</Note>
+
+---
+
+## When to use `SentryHub` directly
+
+- **Multiple Sentry projects** — create a hub per project with its own `SentryClient` configured with a different DSN.
+- **Isolated scope** — create a hub with a fresh `Scope` to prevent module-level context from bleeding into other hubs.
+- **Manual session management** — call `startSession()` / `endSession()` when you need session boundaries that don't follow UIKit app lifecycle events.
+
+---
+
+## Initialization
+
+### `init(client:andScope:)`
+
+Creates a hub with the specified client and scope.
+
+```swift
+let options = Options()
+options.dsn = "https://examplePublicKey@o0.ingest.sentry.io/0"
+
+guard let client = SentryClient(options: options) else { return }
+let scope = Scope()
+scope.setTag(value: "payments", key: "module")
+
+let hub = SentryHub(client: client, andScope: scope)
+```
+
+```objc
+SentryOptions *options = [[SentryOptions alloc] init];
+options.dsn = @"https://examplePublicKey@o0.ingest.sentry.io/0";
+
+SentryClient *client = [[SentryClient alloc] initWithOptions:options];
+SentryScope *scope = [[SentryScope alloc] init];
+
+SentryHub *hub = [[SentryHub alloc] initWithClient:client andScope:scope];
+```
+
+<ParamField body="client" type="SentryClient?" required>
+  The client to bind to this hub. Pass `nil` to create a hub that discards all events (useful for testing or conditional initialization).
+</ParamField>
+
+<ParamField body="scope" type="Scope?" required>
+  The scope for this hub. Pass `nil` to use a new, empty scope.
+</ParamField>
+
+---
+
+## Session management
+
+Sessions inform Sentry about release health: crash-free user and session rates. The SDK manages sessions automatically when `Options.enableAutoSessionTracking` is `true`. Use these methods only when you need manual control.
+
+### `startSession()`
+
+Starts a new session. If a session is already running, it is ended before the new one begins.
+
+```swift
+hub.startSession()
+```
+
+### `endSession()`
+
+Ends the current session, marking it as either healthy or crashed.
+
+```swift
+hub.endSession()
+```
+
+### `endSession(withTimestamp:)`
+
+Ends the current session with a specific timestamp.
+
+```swift
+hub.endSession(withTimestamp: Date())
+```
+
+<ParamField body="timestamp" type="Date" required>
+  The time at which the session ended.
+</ParamField>
+
+---
+
+## Event capture
+
+All capture methods return a `SentryId`. The returned value is `SentryId.empty` if the event was dropped (e.g., sampling, `beforeSend`, or no bound client).
+
+### `capture(event:)` → `SentryId`
+
+Sends a manually constructed event to Sentry using the hub's current scope.
+
+```swift
+let event = Event(level: .error)
+event.message = SentryMessage(formatted: "Unexpected state in PaymentModule")
+let id = hub.capture(event: event)
+```
+
+<ParamField body="event" type="Event" required>
+  The event to send. The hub's scope is merged before dispatch.
+</ParamField>
+
+---
+
+### `capture(event:scope:)` → `SentryId`
+
+Sends an event with the provided scope. The hub's scope is **not** merged; only the passed scope is applied.
+
+```swift
+let id = hub.capture(event: event, scope: isolatedScope)
+```
+
+<ParamField body="event" type="Event" required>
+  The event to send.
+</ParamField>
+
+<ParamField body="scope" type="Scope" required>
+  The scope to apply to this event. The hub's own scope is ignored.
+</ParamField>
+
+---
+
+### `capture(error:)` → `SentryId`
+
+Captures a Swift or Objective-C error using the hub's current scope.
+
+```swift
+do {
+    try riskyOperation()
+} catch {
+    let id = hub.capture(error: error)
+}
+```
+
+<ParamField body="error" type="NSError / Error" required>
+  The error to capture.
+</ParamField>
+
+---
+
+### `capture(error:scope:)` → `SentryId`
+
+Captures an error with an explicit scope.
+
+```swift
+let id = hub.capture(error: error, scope: isolatedScope)
+```
+
+<ParamField body="error" type="Error" required>
+  The error to capture.
+</ParamField>
+
+<ParamField body="scope" type="Scope" required>
+  The scope to apply. The hub's scope is not merged.
+</ParamField>
+
+---
+
+### `capture(exception:)` → `SentryId`
+
+Captures an Objective-C `NSException`.
+
+```objc
+@try {
+    [self riskyOperation];
+} @catch (NSException *exception) {
+    [hub captureException:exception];
+}
+```
+
+<ParamField body="exception" type="NSException" required>
+  The Objective-C exception to capture.
+</ParamField>
+
+---
+
+### `capture(message:)` → `SentryId`
+
+Captures a plain string message as an event.
+
+```swift
+let id = hub.capture(message: "PaymentModule: unexpected nil response")
+```
+
+<ParamField body="message" type="String" required>
+  The message to send as an event.
+</ParamField>
+
+---
+
+## Performance
+
+### `startTransaction(name:operation:)` → `Span`
+
+Creates a transaction, binds it to this hub, and returns it. The transaction is bound to the hub's scope by default.
+
+```swift
+let transaction = hub.startTransaction(name: "process-payment", operation: "task")
+// ... do work ...
+transaction.finish()
+```
+
+<ParamField body="name" type="String" required>
+  A human-readable transaction name shown in the Sentry performance UI.
+</ParamField>
+
+<ParamField body="operation" type="String" required>
+  A short code identifying the type of work, e.g. `"db.query"`, `"http.client"`, `"ui.load"`.
+</ParamField>
+
+---
+
+### `startTransaction(name:operation:bindToScope:)` → `Span`
+
+Creates a transaction with explicit control over scope binding.
+
+```swift
+let transaction = hub.startTransaction(
+    name: "background-task",
+    operation: "task",
+    bindToScope: false
+)
+```
+
+<ParamField body="name" type="String" required>
+  The transaction name.
+</ParamField>
+
+<ParamField body="operation" type="String" required>
+  The operation identifier.
+</ParamField>
+
+<ParamField body="bindToScope" type="Bool" required>
+  When `true`, the SDK sets this transaction as the active span on the hub's scope. Pass `false` for background work that should not affect the current user-facing context.
+</ParamField>
+
+---
+
+### `startTransaction(transactionContext:)` → `Span`
+
+Creates a transaction from a `TransactionContext`, which lets you carry a pre-existing trace ID and parent span ID from an incoming distributed trace.
+
+```swift
+let context = TransactionContext(
+    name: "checkout",
+    operation: "ui.load",
+    traceId: incomingTraceId,
+    spanId: SentrySpanId(),
+    parentSpanId: incomingParentSpanId,
+    parentSampled: .yes
+)
+let transaction = hub.startTransaction(transactionContext: context)
+```
+
+<ParamField body="transactionContext" type="TransactionContext" required>
+  The context that seeds the transaction's trace ID, span ID, parent span ID, and sampling decision.
+</ParamField>
+
+---
+
+### `startTransaction(transactionContext:bindToScope:customSamplingContext:)` → `Span`
+
+Full-control overload: transaction context, scope binding, and a custom sampling context dictionary passed to `tracesSampler`.
+
+```swift
+let transaction = hub.startTransaction(
+    transactionContext: context,
+    bindToScope: true,
+    customSamplingContext: ["endpoint": "/api/checkout"]
+)
+```
+
+<ParamField body="transactionContext" type="TransactionContext" required>
+  The context for the new transaction.
+</ParamField>
+
+<ParamField body="bindToScope" type="Bool" required>
+  Whether to set this transaction as the active span on the hub's scope.
+</ParamField>
+
+<ParamField body="customSamplingContext" type="[String: Any]" required>
+  Arbitrary data passed to the `tracesSampler` callback to influence the sampling decision.
+</ParamField>
+
+---
+
+## Scope configuration
+
+### `configureScope(_:)`
+
+Mutates the hub's current scope. Changes persist for all subsequent events captured through this hub.
+
+```swift
+hub.configureScope { scope in
+    scope.setTag(value: "payments", key: "module")
+    scope.setUser(currentUser)
+}
+```
+
+<ParamField body="callback" type="(Scope) -> Void" required>
+  A callback that receives and may mutate the hub's scope.
+</ParamField>
+
+---
+
+## SDK lifecycle
+
+### `flush(timeout:)`
+
+Blocks the calling thread until all queued and cached envelopes are flushed, or until `timeout` elapses. Returns immediately when there is no network connection.
+
+```swift
+hub.flush(timeout: 2.0)
+```
+
+<ParamField body="timeout" type="TimeInterval" required>
+  Maximum seconds to wait for the flush to complete.
+</ParamField>
+
+<Warning>
+  Avoid calling `flush` on the main thread. Use it at shutdown boundaries or in a background task.
+</Warning>
+
+---
+
+### `close()`
+
+Disables the bound client and calls `flush` with `Options.shutdownTimeInterval`. The hub and client are not deallocated; you can re-bind a new client with `bindClient(_:)`.
+
+```swift
+hub.close()
+```
+
+---
+
+## Other methods
+
+| Method | Description |
+|---|---|
+| `getClient() -> SentryClient?` | Returns the client currently bound to this hub, or `nil` if none. |
+| `bindClient(_:)` | Replaces the hub's client. Pass `nil` to put the hub into a discard-all state. |
+| `setUser(_:)` | Convenience method to set the user on the hub's scope directly. |
+| `add(_ crumb:)` | Appends a breadcrumb to the hub's scope. |
+| `reportFullyDisplayed()` | Signals that the screen is fully displayed for the current UIViewController transaction. |
+| `hasIntegration(_:)` | Returns `true` if the named integration is installed on this hub. |
+| `isIntegrationInstalled(_:)` | Returns `true` if an instance of the given class is in the installed integrations list. |
+| `scope` | Read-only property; returns the hub's current `Scope`. |

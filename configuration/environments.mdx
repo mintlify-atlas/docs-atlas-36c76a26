@@ -1,0 +1,118 @@
+---
+title: "Environments"
+description: "Tag events with an environment name to separate production, staging, and development data in the Sentry dashboard."
+keywords: ["environment", "production", "staging", "development", "DEBUG", "build configuration"]
+---
+
+The `environment` option attaches a string tag to every event the SDK sends. In the Sentry dashboard you can filter issues, performance data, and releases by environment, which makes it straightforward to isolate problems in a specific deployment context.
+
+## Default value
+
+The SDK defaults to `"production"` when no environment is set:
+
+```swift
+// This is equivalent to the default
+options.environment = "production"
+```
+
+## Setting environment from build configuration
+
+Use Swift's conditional compilation flags to automatically select an environment based on whether the app was built for debug or release:
+
+<CodeGroup>
+
+```swift AppDelegate.swift
+import Sentry
+
+SentrySDK.start { options in
+    options.dsn = "https://examplePublicKey@o0.ingest.sentry.io/0"
+
+    #if DEBUG
+    options.environment = "development"
+    #else
+    options.environment = "production"
+    #endif
+}
+```
+
+```objc AppDelegate.m
+@import Sentry;
+
+[SentrySDK startWithConfigureOptions:^(SentryOptions *options) {
+    options.dsn = @"https://examplePublicKey@o0.ingest.sentry.io/0";
+
+    #if DEBUG
+    options.environment = @"development";
+    #else
+    options.environment = @"production";
+    #endif
+}];
+```
+
+</CodeGroup>
+
+## Using a staging environment
+
+If your release process includes a staging or QA build, add a dedicated environment name. A common approach is to use a custom build flag:
+
+<Steps>
+
+<Step title="Add a build flag in Xcode">
+In your Xcode target's **Build Settings**, find **Swift Active Compilation Conditions** and add `STAGING` to the appropriate build configuration.
+</Step>
+
+<Step title="Branch on the flag at runtime">
+
+```swift
+#if STAGING
+options.environment = "staging"
+#elseif DEBUG
+options.environment = "development"
+#else
+options.environment = "production"
+#endif
+```
+
+</Step>
+
+</Steps>
+
+## Reading from an environment variable (macOS)
+
+On macOS, you can set the environment at launch time without recompiling. The SDK reads `SENTRY_DSN` automatically, but you can read other variables yourself:
+
+```swift
+SentrySDK.start { options in
+    options.dsn = "https://examplePublicKey@o0.ingest.sentry.io/0"
+
+    if let env = ProcessInfo.processInfo.environment["APP_ENV"], !env.isEmpty {
+        options.environment = env
+    } else {
+        options.environment = "production"
+    }
+}
+```
+
+## How environments appear in Sentry
+
+Once events arrive with an `environment` tag, you can:
+
+- **Filter the Issues list** using the environment selector in the top navigation bar.
+- **Filter performance data** (transactions, web vitals) to a single environment.
+- **Associate releases** with specific environments so you can track which version is deployed where.
+- **Set alert conditions** that fire only in production while ignoring noise from development.
+
+<Note>
+Environment names are case-sensitive. `"Production"` and `"production"` appear as separate environments in the dashboard.
+</Note>
+
+## Recommended environment names
+
+| Build configuration | Recommended name |
+|---|---|
+| Local development | `development` |
+| CI / automated testing | `testing` |
+| Internal QA / beta | `staging` |
+| App Store / production | `production` |
+
+You can use any string, but keeping names consistent across your team prevents duplicate entries in the dashboard.

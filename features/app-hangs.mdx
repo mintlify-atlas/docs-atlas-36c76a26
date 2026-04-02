@@ -1,0 +1,177 @@
+---
+title: 'App Hang Detection'
+description: 'Automatically detect and report when your app stops responding so you can identify and fix blocking work on the main thread.'
+keywords: ['app hang', 'ANR', 'unresponsive', 'main thread', 'watchdog', 'MetricKit', 'iOS', 'macOS']
+---
+
+App hang detection monitors the main thread for periods of unresponsiveness. When the app fails to process events for longer than `appHangTimeoutInterval`, the SDK captures an error event with a full stack trace pointing to the blocking code.
+
+## Enable app hang tracking
+
+App hang tracking is **enabled by default**. No configuration is needed to start receiving hang events. To explicitly control it:
+
+<CodeGroup>
+
+```swift Swift
+SentrySDK.start { options in
+    options.dsn = "___PUBLIC_DSN___"
+
+    options.enableAppHangTracking = true        // default: true
+    options.appHangTimeoutInterval = 2.0        // default: 2 seconds
+}
+```
+
+```objc Objective-C
+[SentrySDK startWithConfigureOptions:^(SentryOptions *options) {
+    options.dsn = @"___PUBLIC_DSN___";
+
+    options.enableAppHangTracking = YES;
+    options.appHangTimeoutInterval = 2.0;
+}];
+```
+
+</CodeGroup>
+
+<Warning>
+App hang tracking is automatically disabled when a **debugger is attached**. Breakpoints block the main thread and would produce false-positive hang events.
+</Warning>
+
+## Hang types
+
+On iOS, tvOS, and visionOS the SDK distinguishes between two types of hang:
+
+<CardGroup cols={2}>
+  <Card title="Fully-blocking" icon="circle-x">
+    The main thread is completely stuck and the app cannot render a single frame. The stack trace points directly to the blocking code, making these hangs highly actionable.
+  </Card>
+  <Card title="Non-fully-blocking" icon="triangle-alert">
+    The app appears frozen to the user but can still render a few frames. The main thread is not entirely blocked, so the captured stack trace may not point to the exact root cause.
+  </Card>
+</CardGroup>
+
+<Note>
+On **macOS**, the SDK cannot distinguish between fully-blocking and non-fully-blocking hangs. All detected hangs are reported uniformly.
+</Note>
+
+### Filtering out non-fully-blocking hangs
+
+If you want to focus only on the most actionable hangs, set `enableReportNonFullyBlockingAppHangs` to `false`:
+
+<CodeGroup>
+
+```swift Swift
+SentrySDK.start { options in
+    options.dsn = "___PUBLIC_DSN___"
+    options.enableReportNonFullyBlockingAppHangs = false  // default: true
+}
+```
+
+```objc Objective-C
+[SentrySDK startWithConfigureOptions:^(SentryOptions *options) {
+    options.dsn = @"___PUBLIC_DSN___";
+    options.enableReportNonFullyBlockingAppHangs = NO;
+}];
+```
+
+</CodeGroup>
+
+`enableReportNonFullyBlockingAppHangs` is available on iOS, tvOS, and visionOS.
+
+## Timeout interval
+
+`appHangTimeoutInterval` controls the minimum number of seconds the main thread must be unresponsive before the SDK reports a hang. The default is **2 seconds**.
+
+```swift Swift
+// Report hangs lasting at least 500ms
+options.appHangTimeoutInterval = 0.5
+```
+
+<Warning>
+Avoid values below **100ms**. A very short timeout threshold can generate a high volume of hang events, increasing noise and data transmission overhead.
+</Warning>
+
+The actual reported hang duration may be slightly longer than the configured threshold because the SDK polls the main thread on a background timer.
+
+## Pause and resume tracking
+
+You can temporarily pause hang tracking at runtime — for example, before showing a blocking loading screen you control:
+
+```swift Swift
+// Stop reporting hangs (detection continues, but events are suppressed)
+SentrySDK.pauseAppHangTracking()
+
+// Re-enable reporting
+SentrySDK.resumeAppHangTracking()
+```
+
+## Related features
+
+### Watchdog termination tracking
+
+The operating system terminates an app if it has been in the foreground and unresponsive for too long (a "watchdog termination"). Enable tracking to capture these as error events:
+
+<CodeGroup>
+
+```swift Swift
+SentrySDK.start { options in
+    options.dsn = "___PUBLIC_DSN___"
+    options.enableWatchdogTerminationTracking = true   // default: true
+}
+```
+
+```objc Objective-C
+[SentrySDK startWithConfigureOptions:^(SentryOptions *options) {
+    options.dsn = @"___PUBLIC_DSN___";
+    options.enableWatchdogTerminationTracking = YES;
+}];
+```
+
+</CodeGroup>
+
+<Info>
+Watchdog termination tracking requires the `SentryCrashIntegration` to be enabled. Without it, the SDK cannot reliably distinguish watchdog terminations from ordinary crashes, which would produce false positives.
+</Info>
+
+### MetricKit hang diagnostics
+
+Apple's MetricKit framework (iOS 15+, macOS 12+) provides hang diagnostics directly from the OS, including full CPU flame graphs with symbolicated stack traces from the hang period.
+
+Enable the MetricKit integration to receive `MXHangDiagnostic` reports in Sentry:
+
+<CodeGroup>
+
+```swift Swift
+SentrySDK.start { options in
+    options.dsn = "___PUBLIC_DSN___"
+    options.enableMetricKit = true
+}
+```
+
+```objc Objective-C
+[SentrySDK startWithConfigureOptions:^(SentryOptions *options) {
+    options.dsn = @"___PUBLIC_DSN___";
+    options.enableMetricKit = YES;
+}];
+```
+
+</CodeGroup>
+
+MetricKit diagnostics complement the SDK's own hang detection: the SDK gives you near-real-time events, while MetricKit provides high-fidelity flame graphs from the OS-level aggregation.
+
+To also attach the raw `MXDiagnosticPayload` as an event attachment, set `enableMetricKitRawPayload = true`.
+
+```swift Swift
+options.enableMetricKit = true
+options.enableMetricKitRawPayload = true  // attach raw payload; default: false
+```
+
+## Configuration reference
+
+| Option | Type | Default | Platform |
+|---|---|---|---|
+| `enableAppHangTracking` | `Bool` | `true` | All |
+| `appHangTimeoutInterval` | `TimeInterval` | `2.0` | All |
+| `enableReportNonFullyBlockingAppHangs` | `Bool` | `true` | iOS, tvOS, visionOS |
+| `enableWatchdogTerminationTracking` | `Bool` | `true` | iOS, tvOS, macOS |
+| `enableMetricKit` | `Bool` | `false` | iOS 15+, macOS 12+ |
+| `enableMetricKitRawPayload` | `Bool` | `false` | iOS 15+, macOS 12+ |
